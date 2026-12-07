@@ -32,9 +32,11 @@ type Orchestrator struct {
 	// remembers answers, for a dashboard that asks every few seconds. Nil
 	// probes every server on every call, as `neptuno status` does once.
 	MCPProber *mcp.Prober
-	// Supervisor runs the repos' Procfile processes. Nil runs them in
-	// panes of the project's tmux session.
+	// Supervisor runs the repos' Procfile processes. Nil uses the
+	// multiplexer's.
 	Supervisor Supervisor
+	// Multiplexer holds the project's session. Nil chooses one; see Mux.
+	Multiplexer Multiplexer
 
 	// healthProbe, when set, replaces the GET Restart sends to check that
 	// the app is up, for tests.
@@ -69,7 +71,7 @@ type Plan struct {
 	Repos []string
 }
 
-// SessionName is the outer tmux session for the project.
+// SessionName is the project's session in the multiplexer.
 func (o *Orchestrator) SessionName() string {
 	return "neptuno-" + strings.NewReplacer(".", "-", ":", "-").Replace(o.Project.Name)
 }
@@ -212,7 +214,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 
 	if len(windows) == 0 || opts.Detach {
 		if len(windows) > 0 {
-			fmt.Fprintf(o.Log, "Attach with: tmux attach -t %s\n", o.SessionName())
+			fmt.Fprintln(o.Log, o.Mux().AttachHint())
 		}
 		return nil
 	}
@@ -320,7 +322,7 @@ func (o *Orchestrator) checkTools(docker, processes bool) error {
 		need = append(need, engine.Docker)
 	}
 	if processes {
-		need = append(need, "tmux")
+		need = append(need, o.Mux().Name())
 	}
 	var missing []string
 	for _, tool := range need {
@@ -350,7 +352,7 @@ func (o *Orchestrator) hook(name, script string) error {
 }
 
 func (o *Orchestrator) hasSession() bool {
-	return o.Runner.Check(o.Project.Root, "tmux", "has-session", "-t", "="+o.SessionName())
+	return o.Mux().HasSession()
 }
 
 func (o *Orchestrator) target(repo string) string {
@@ -358,7 +360,7 @@ func (o *Orchestrator) target(repo string) string {
 }
 
 func (o *Orchestrator) hasWindow(repo string) bool {
-	return o.hasSession() && o.Runner.Check(o.Project.Root, "tmux", "list-panes", "-t", o.target(repo))
+	return o.Mux().HasWindow(repo)
 }
 
 // openWindow makes sure the repo's processes run in its window of the
@@ -370,7 +372,7 @@ func (o *Orchestrator) openWindow(repo string, restart bool) error {
 	sup := o.supervisor()
 	if _, running := sup.Processes(repo); running && !restart {
 		o.sweep(repo, o.currentRun(repo))
-		fmt.Fprintf(o.Log, "%s is already running in tmux window %s:%s\n", repo, o.SessionName(), repo)
+		fmt.Fprintf(o.Log, "%s is already running in window %s of %s\n", repo, repo, o.SessionName())
 		return nil
 	}
 	entries, err := procfile.ParseFile(o.generatedProcfile(repo))
@@ -391,18 +393,19 @@ func (o *Orchestrator) openWindow(repo string, restart bool) error {
 	return sup.Start(repo, run, entries)
 }
 
-// OpenDashboard shows the dashboard in the project's tmux session. It
-// creates the session when there is none, and puts the dashboard window back
-// when it was closed, then selects that window and attaches to the session,
-// or switches to it when already inside tmux.
+// OpenDashboard shows the dashboard in the project's session. It creates
+// the session when there is none, and puts the dashboard window back when
+// it was closed, then selects that window and attaches to the session, or
+// switches to it when already inside the multiplexer.
 func (o *Orchestrator) OpenDashboard() error {
-	if o.Runner.LookPath("tmux") != nil {
-		return errors.New("tmux not found on PATH")
+	mux := o.Mux()
+	if o.Runner.LookPath(mux.Name()) != nil {
+		return fmt.Errorf("%s not found on PATH", mux.Name())
 	}
 	if err := o.ensureDashboard(); err != nil {
 		return err
 	}
-	_ = o.Runner.Run(o.Project.Root, "tmux", "select-window", "-t", o.target(DashboardWindow))
+	_ = mux.Select(DashboardWindow, "")
 	return o.attach()
 }
 
@@ -422,18 +425,11 @@ func (o *Orchestrator) ensureDashboard() error {
 // ensureDashboardWith is ensureDashboard, passing claudeArgs to the Claude
 // Code pane when it opens the window.
 func (o *Orchestrator) ensureDashboardWith(claudeArgs []string) error {
-	p := o.Project
 	command := procfile.Quote(o.Neptuno) + " " + DashboardCommand
 	if o.hasWindow(DashboardWindow) {
 		return nil
 	}
-	var err error
-	if !o.hasSession() {
-		err = o.Runner.Run(p.Root, "tmux", "new-session", "-d", "-s", o.SessionName(), "-n", DashboardWindow, "-c", p.Root, command)
-	} else {
-		err = o.Runner.Run(p.Root, "tmux", "new-window", "-d", "-b", "-t", "="+o.SessionName()+":^", "-n", DashboardWindow, "-c", p.Root, command)
-	}
-	if err != nil {
+	if err := o.Mux().NewDashboardWindow(command); err != nil {
 		return err
 	}
 	return o.splitClaude(claudeArgs)
@@ -453,9 +449,7 @@ func (o *Orchestrator) splitClaude(args []string) error {
 		fmt.Fprintln(o.Log, "claude not found on PATH, so the dashboard window has no Claude Code pane.")
 		return nil
 	}
-	return o.Runner.Run(o.Project.Root, "tmux", "split-window", "-v", "-d",
-		"-l", fmt.Sprintf("%d%%", DashboardClaudePane),
-		"-t", o.target(DashboardWindow), "-c", o.Project.Root, claudeCommand(args))
+	return o.Mux().SplitClaude(claudeCommand(args), DashboardClaudePane)
 }
 
 // runFile holds the ID of the repo's current run, relative to the project
@@ -540,13 +534,7 @@ func (o *Orchestrator) containerIDs(repos []string) map[string]string {
 }
 
 func (o *Orchestrator) attach() error {
-	if os.Getenv("TMUX") != "" {
-		if !o.Runner.Check(o.Project.Root, "tmux", "switch-client", "-t", "="+o.SessionName()) {
-			fmt.Fprintf(o.Log, "Switch with: tmux switch-client -t %s\n", o.SessionName())
-		}
-		return nil
-	}
-	return o.Runner.Attach(o.Project.Root, "tmux", "attach-session", "-t", "="+o.SessionName())
+	return o.Mux().Attach()
 }
 
 // Down stops the repos' processes and the containers. With no names it
@@ -592,7 +580,7 @@ func (o *Orchestrator) Down(names []string) error {
 
 	if len(names) == 0 {
 		if o.hasSession() {
-			_ = o.Runner.Run(p.Root, "tmux", "kill-session", "-t", "="+o.SessionName())
+			_ = o.Mux().KillSession()
 		}
 		fmt.Fprintln(o.Log, "Stopping containers")
 		return o.Runner.Run(p.Root, "docker", "compose", "down")

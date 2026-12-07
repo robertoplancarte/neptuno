@@ -45,10 +45,15 @@ type fakeRunner struct {
 	// statuses are what `overmind status` prints on successive calls; the
 	// last one repeats.
 	statuses []string
+	// nos are the commands Check fails, as "name args...".
+	nos map[string]bool
 }
 
 func (f *fakeRunner) Run(dir, name string, args ...string) error {
 	f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
+	if name == "rex" {
+		f.nos = nil // what was missing exists now
+	}
 	if name == "tmux" && args[0] == "kill-window" {
 		target := args[len(args)-1]
 		delete(f.windows, target[strings.LastIndex(target, ":")+1:])
@@ -68,6 +73,9 @@ func (f *fakeRunner) Run(dir, name string, args ...string) error {
 }
 
 func (f *fakeRunner) Check(dir, name string, args ...string) bool {
+	if f.nos[name+" "+strings.Join(args, " ")] {
+		return false
+	}
 	if name == "overmind" {
 		sock := args[len(args)-1]
 		switch args[0] {
@@ -200,7 +208,9 @@ services:
 		t.Fatal(err)
 	}
 	f := &fakeRunner{windows: map[string]bool{}, overminds: map[string]bool{}, containers: map[string][]string{}}
-	return &Orchestrator{Project: p, Runner: f, Log: io.Discard, Neptuno: "/bin/neptuno", Supervisor: newFakeSupervisor()}, f
+	o := &Orchestrator{Project: p, Runner: f, Log: io.Discard, Neptuno: "/bin/neptuno", Supervisor: newFakeSupervisor()}
+	o.Multiplexer = tmuxMux{o}
+	return o, f
 }
 
 func TestUp(t *testing.T) {

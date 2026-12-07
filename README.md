@@ -2,7 +2,7 @@
 
 Neptuno is an "environment as code" framework: one CLI and TUI that runs a
 multi-repo development environment by driving tools you already use, docker
-compose (or Podman) for containers and tmux for terminals, and runs each repo's
+compose (or Podman) for containers and tmux or Rex for terminals, and runs each repo's
 processes itself. It aims
 to be opinionated enough to get you going fast, and customizable enough to run
 just the way you work.
@@ -432,6 +432,25 @@ Differences to know about:
   `./repos/<repo>` is shared into it from your Mac, and with rootless
   Podman a container's root user writes files as you, so files the
   containers create in `repos/` are yours on the Mac.
+
+### tmux or Rex
+
+The project's session can live in [tmux](https://github.com/tmux/tmux) or in
+[Rex](https://www.superlogical.com/rex/docs/what-is-rex), a terminal with a
+multiplexer built in. Neptuno uses Rex when you run it in a Rex terminal, tmux
+when you run it in tmux, and otherwise the first of tmux and Rex that is
+installed. Set `NEPTUNO_MUX=rex` (or `tmux`) to choose.
+
+In Rex, the session is called `neptuno-<project>` as in tmux. Its `neptuno`
+window runs the dashboard with Claude Code in a block labelled `claude` below
+it, and each repo gets a window with a block per process, labelled
+`<repo>/<process>`. Rex has no terminal client to attach with, so `neptuno`
+outside Rex starts the session and tells you to open it from Rex's session
+picker. Each process runs through `neptuno proc-run`, which works like a tmux
+pane does: Ctrl-C stops the process and leaves a shell with a note on how to run
+it again, and `neptuno restart` runs the process again in the same block. It
+records each process's state under `.neptuno/run/<repo>.procs/`, which is where
+`neptuno status` reads it from.
 
 ### Processes left running in a container
 

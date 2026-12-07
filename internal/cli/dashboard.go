@@ -20,7 +20,7 @@ import (
 )
 
 // runDashboard backs `neptuno` with no arguments: inside a project it opens
-// the dashboard in the project's tmux session, attaching to the session or
+// the dashboard in the project's tmux or Rex session, attaching to the session or
 // switching to it; outside one it prints help, and without a terminal it
 // prints a plain table. Without tmux the dashboard runs in this terminal.
 func runDashboard(cmd *cobra.Command) error {
@@ -36,8 +36,8 @@ func runDashboard(cmd *cobra.Command) error {
 		fmt.Fprint(cmd.OutOrStdout(), tui.RenderStatus(o.Status()))
 		return nil
 	}
-	if _, err := exec.LookPath("tmux"); err != nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "tmux not found on PATH, so the dashboard runs in this terminal.")
+	if name := o.Mux().Name(); !onPath(name) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s not found on PATH, so the dashboard runs in this terminal.\n", name)
 		return dashboardHere(o)
 	}
 	return o.OpenDashboard()
@@ -83,6 +83,7 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 		Project:       o.Project.Name,
 		Root:          o.Project.Root,
 		Session:       o.SessionName(),
+		Mux:           o.Mux(),
 		Neptuno:       o.Neptuno,
 		Status:        func() []orchestrate.ServiceStatus { return live.get().Status() },
 		ProbeMCP:      prober.Forget,
@@ -145,4 +146,9 @@ func newStatusCommand() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func onPath(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
 }

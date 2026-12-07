@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,8 +23,10 @@ import (
 type DashboardOptions struct {
 	// Project is the project's name and Root its folder.
 	Project, Root string
-	// Session is the project's tmux session.
+	// Session is the project's session in its multiplexer, Mux.
 	Session string
+	// Mux holds the session. Nil is tmux.
+	Mux orchestrate.Multiplexer
 	// Neptuno is the neptuno binary, which runs the dashboard's actions.
 	Neptuno string
 	// Status reports every repo and service. It runs off the UI goroutine.
@@ -555,7 +558,7 @@ func switchEnvCommands(r orchestrate.ServiceStatus, config string) [][]string {
 // in this terminal until it exits.
 func (m *dashboard) claude() tea.Cmd {
 	const action = "open Claude Code"
-	if os.Getenv("TMUX") == "" {
+	if !m.insideMux() {
 		cmd := exec.Command("claude")
 		cmd.Dir = m.opts.Root
 		return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
@@ -585,26 +588,36 @@ func (m *dashboard) foreground(action string, args ...string) tea.Cmd {
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
 }
 
-// open shows a repo's window: it switches to it inside tmux, or attaches to
-// the session outside it, coming back here on detach.
+// insideMux reports whether the dashboard runs inside its session's
+// multiplexer.
+func (m *dashboard) insideMux() bool {
+	if m.opts.Mux != nil {
+		return m.opts.Mux.Inside()
+	}
+	return os.Getenv("TMUX") != ""
+}
+
+// open shows a repo's window: it switches to it inside the multiplexer, or
+// attaches to the session outside it, coming back here on detach.
 func (m *dashboard) open(window string) tea.Cmd {
-	session := "=" + m.opts.Session
-	_ = exec.Command("tmux", "select-window", "-t", session+":"+window).Run()
-	if os.Getenv("TMUX") != "" {
+	if m.opts.Mux == nil {
+		return func() tea.Msg { return doneMsg{"open " + window, errors.New("no multiplexer")} }
+	}
+	attach, err := m.opts.Mux.Focus(window)
+	if err != nil || attach == nil {
 		return func() tea.Msg {
-			if err := exec.Command("tmux", "switch-client", "-t", session).Run(); err != nil {
+			if err != nil {
 				return doneMsg{"open " + window, err}
 			}
 			return nil
 		}
 	}
-	return tea.ExecProcess(exec.Command("tmux", "attach-session", "-t", session),
-		func(err error) tea.Msg {
-			if err != nil {
-				return doneMsg{"open " + window, err}
-			}
-			return nil
-		})
+	return tea.ExecProcess(attach, func(err error) tea.Msg {
+		if err != nil {
+			return doneMsg{"open " + window, err}
+		}
+		return nil
+	})
 }
 
 func (m *dashboard) View() string {

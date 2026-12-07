@@ -134,13 +134,7 @@ func (o *Orchestrator) Status() []ServiceStatus {
 	p := o.Project
 	repos, services := p.Selectable()
 	containers := o.composeContainers()
-	windows := map[string]bool{}
-	if o.hasSession() {
-		out, _ := o.Runner.Output(p.Root, "tmux", "list-windows", "-t", "="+o.SessionName(), "-F", "#{window_name}")
-		for _, w := range strings.Fields(out) {
-			windows[w] = true
-		}
-	}
+	windows := o.Mux().Windows()
 	st, _ := state.Load(p.Root)
 	sites, published := o.proxySites(containers)
 	progress := readProgress(p.Root)
