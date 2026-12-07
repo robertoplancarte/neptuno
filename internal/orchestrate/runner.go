@@ -1,4 +1,4 @@
-// Package orchestrate drives docker compose, overmind and tmux to bring a
+// Package orchestrate drives docker compose and tmux to bring a
 // project's services up and down.
 package orchestrate
 

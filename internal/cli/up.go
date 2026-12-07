@@ -29,10 +29,9 @@ func newUpCommand() *cobra.Command {
 			"With no arguments inside a repo's folder (such as repos/api or\n" +
 			"dockerfiles/api), starts that repo. Elsewhere with no arguments, shows a\n" +
 			"menu of the repos and services in compose.yml.\n" +
-			"Containers start with docker compose; each repo's Procfile runs under\n" +
-			"overmind with --any-can-die, so one process exiting leaves the others\n" +
-			"running. Each repo gets a window in the project's tmux session showing\n" +
-			"one overmind window per process, and Neptuno then attaches to it.",
+			"Containers start with docker compose. Each repo gets a window in the\n" +
+			"project's tmux session with a pane for each line of its Procfile, so one\n" +
+			"process exiting leaves the others running, and Neptuno then attaches to it.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
 			if err != nil {
@@ -95,8 +94,8 @@ func newDownCommand() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "down [service...]",
-		Short: "Stop overmind and the containers",
-		Long: "Stops the named repos' overmind and containers. With no arguments inside a\n" +
+		Short: "Stop the repos' processes and the containers",
+		Long: "Stops the named repos' processes and containers. With no arguments inside a\n" +
 			"repo's folder (such as repos/api or dockerfiles/api), stops that repo.\n" +
 			"Otherwise stops everything, closes the tmux session and runs docker compose down.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -143,7 +142,6 @@ func loadOrchestrator(cmd *cobra.Command) (*orchestrate.Orchestrator, error) {
 	if err != nil {
 		return nil, err
 	}
-	orchestrate.UseOuterTmux()
 	return &orchestrate.Orchestrator{
 		Project: p,
 		Runner:  orchestrate.ExecRunner{Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr()},
@@ -158,8 +156,8 @@ func newRestartCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restart [repo[:process]]",
 		Short: "Restart a repo's processes, or one of them, and wait for the app",
-		Long: "Restarts the repo's processes through its running overmind, or only the\n" +
-			"named one, as in `neptuno restart api:web`. With no arguments inside a\n" +
+		Long: "Restarts the repo's processes in their panes, or only the named one, as\n" +
+			"in `neptuno restart api:web`. With no arguments inside a\n" +
 			"repo's folder, restarts that repo.\n\n" +
 			"It then waits for the processes to run again and for the app to answer\n" +
 			"through the proxy, so tests run right after it don't meet 502s: at /up\n" +
@@ -167,8 +165,8 @@ func newRestartCommand() *cobra.Command {
 			"as repos.<repo>.health (off skips the check). Only a 502, 503 or 504\n" +
 			"or no answer counts as not up yet. --wait sets how long it waits, and\n" +
 			"--no-wait returns at once.\n\n" +
-			"A repo with more than one overmind daemon, as from starting it twice,\n" +
-			"or one its socket no longer reaches, gets them replaced with one.",
+			"A repo whose window was closed starts again, and an overmind an older\n" +
+			"neptuno left running for it is stopped first.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
@@ -189,38 +187,47 @@ func newRestartCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().DurationVar(&wait, "wait", orchestrate.DefaultRestartWait, "how long to wait for the app to answer")
-	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return once overmind is told to restart, without waiting")
+	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return once the processes are started again, without waiting")
 	return cmd
 }
 
-// newPaneDiedCommand backs the pane-died hook in overmind's tmux config: it
-// replaces the dead pane of a process that exited with a shell on the host,
-// and closes the pane once that shell exits. Given the project root, it
-// first saves why the process exited when its port or pid file was taken,
-// for `neptuno status` to explain.
+// newPaneDiedCommand backs the pane-died hook neptuno sets on the
+// project's tmux session: it replaces the dead pane of a process that
+// exited with a shell on the host, and closes the pane once that shell
+// exits. Given the project root, it first saves why the process exited
+// when its port or pid file was taken, for `neptuno status` to explain. A
+// pane neptuno is stopping itself, held, is left dead for it to restart,
+// and a pane that is not a process's is left alone.
 func newPaneDiedCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:    "pane-died <repo> <tmux-socket> <pane> <process> <status> [root]",
+		Use:    "pane-died <repo> <tmux-socket> <pane> <process> <status> [root] [held]",
 		Hidden: true,
-		Args:   cobra.RangeArgs(5, 6),
+		Args:   cobra.RangeArgs(5, 7),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			repo, socket, pane, process, status := args[0], args[1], args[2], args[3], args[4]
 			tmux := func(args ...string) *exec.Cmd {
 				return exec.Command("tmux", append([]string{"-S", socket}, args...)...)
 			}
 			// The shell that replaced the process, or Claude, exited: close
-			// its pane. overmind's restart reopens a process's window.
-			if out, _ := tmux("display-message", "-p", "-t", pane, "#{pane_start_command}").Output(); orchestrate.ClosesOnExit(string(out)) {
+			// its pane. neptuno restart opens a new one.
+			start, _ := tmux("display-message", "-p", "-t", pane, "#{pane_start_command}").Output()
+			if orchestrate.ClosesOnExit(string(start)) {
 				return tmux("kill-pane", "-t", pane).Run()
 			}
-			if len(args) == 6 {
-				if out, err := tmux("capture-pane", "-p", "-J", "-S", "-200", "-t", pane).Output(); err == nil {
-					if err := orchestrate.RecordExit(args[5], repo, process, string(out)); err != nil {
-						fmt.Fprintf(cmd.ErrOrStderr(), "neptuno: %v\n", err)
-					}
-				}
+			// A process that exited at once can die before its pane
+			// options are set; its command names it too.
+			if r, p, ok := orchestrate.ParseProcMark(string(start)); ok && (repo == "" || process == "") {
+				repo, process = r, p
 			}
-			return tmux("respawn-pane", "-k", "-t", pane, orchestrate.DeadPaneCommand(repo, process, status)).Run()
+			if repo == "" || process == "" || len(args) == 7 && args[6] != "" {
+				return nil
+			}
+			root := ""
+			if len(args) >= 6 {
+				root = args[5]
+			}
+			run := func(args ...string) ([]byte, error) { return tmux(args...).Output() }
+			return orchestrate.PaneDied(run, root, repo, pane, process, status)
 		},
 	}
 }

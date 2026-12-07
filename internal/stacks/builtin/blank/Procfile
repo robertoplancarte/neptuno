@@ -1,3 +1,3 @@
 # One process per line, as "name: command". Neptuno runs each one inside the
-# {{.Name}} container with overmind.
+# {{.Name}} container, in a tmux pane of its own.
 web: echo "Edit procfiles/{{.Name}}/Procfile to start {{.Name}} on port {{.Port}}" && sleep infinity

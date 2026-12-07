@@ -40,12 +40,12 @@ func TestStatus(t *testing.T) {
 {"Service":"postgres","State":"running","Health":"healthy","Publishers":[{"PublishedPort":5432,"TargetPort":5432},{"PublishedPort":5432,"TargetPort":5432}]}
 {"Service":"web","State":"exited","Health":"","Publishers":null}`,
 		"tmux list-windows -t =neptuno-acme -F #{window_name}": "neptuno\napi",
-		"overmind status -s .neptuno/run/api.sock":             "PROCESS   PID       STATUS\nweb       101       running\nworker    102       dead\n",
 		"api: git log -1 --format=%h%x1f%cI%x1f%an%x1f%s":      "abc1234\x1f2026-10-30T14:02:00Z\x1fRoberto\x1fAdd login",
 		"api: git rev-parse --abbrev-ref HEAD":                 "main",
 		"api: git status --porcelain --untracked-files=no":     " M app.rb",
 	}}
 	o.Runner = r
+	fakeSup(o).procs["api"] = []Process{{Name: "web", PID: 101, Status: ProcRunning}, {Name: "worker", Status: ProcExited}}
 	caddy := "http://web.localhost, http://*.web.localhost {\n\treverse_proxy web:3000\n}\n"
 	if err := os.WriteFile(filepath.Join(o.Project.Root, "Caddyfile"), []byte(caddy), 0o644); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestStatus(t *testing.T) {
 	}
 
 	api := got["api"]
-	if !api.Repo || !api.Overmind || !api.Window || api.Env != "local" || api.State() != "partial" {
+	if !api.Repo || !api.Supervised || !api.Window || api.Env != "local" || api.State() != "partial" {
 		t.Errorf("api = %+v (state %s)", api, api.State())
 	}
 	if want := []string{"local", "staging"}; !reflect.DeepEqual(api.Envs, want) {
@@ -71,7 +71,7 @@ func TestStatus(t *testing.T) {
 	if want := []string{"local"}; !reflect.DeepEqual(got["web"].Envs, want) {
 		t.Errorf("web envs = %v, want %v", got["web"].Envs, want)
 	}
-	if want := []ProcessStatus{{"web", "running"}, {"worker", "dead"}}; !reflect.DeepEqual(api.Processes, want) {
+	if want := []ProcessStatus{{"web", "running"}, {"worker", "exited"}}; !reflect.DeepEqual(api.Processes, want) {
 		t.Errorf("api processes = %v", api.Processes)
 	}
 	if g := api.Git; g == nil || g.Commit != "abc1234" || g.Branch != "main" || g.Subject != "Add login" || !g.Dirty || g.Date.Day() != 30 {

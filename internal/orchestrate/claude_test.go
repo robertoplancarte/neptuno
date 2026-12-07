@@ -33,7 +33,7 @@ func TestClaudeSelectsTheOpenPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
 	o, f := setup(t)
 	f.sessions, f.windows[DashboardWindow] = true, true
-	f.panes = "%1\t/bin/neptuno dashboard\n%4\t" + claudeCommand(nil) + "\n"
+	f.panes = "%1" + paneSep + "/bin/neptuno dashboard\n%4" + paneSep + claudeCommand(nil) + "\n"
 
 	if err := o.Claude(ClaudeOptions{Detach: true}); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestClaudeReopensAClosedPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
 	o, f := setup(t)
 	f.sessions, f.windows[DashboardWindow] = true, true
-	f.panes = "%1\t/bin/neptuno dashboard\n"
+	f.panes = "%1" + paneSep + "/bin/neptuno dashboard\n"
 
 	if err := o.Claude(ClaudeOptions{}); err != nil {
 		t.Fatal(err)

@@ -2,7 +2,8 @@
 
 Neptuno is an "environment as code" framework: one CLI and TUI that runs a
 multi-repo development environment by driving tools you already use, docker
-compose (or Podman) for containers, overmind for processes and tmux for terminals. It aims
+compose (or Podman) for containers and tmux for terminals, and runs each repo's
+processes itself. It aims
 to be opinionated enough to get you going fast, and customizable enough to run
 just the way you work.
 
@@ -330,14 +331,15 @@ cd dockerfiles/api && neptuno up   # same as `neptuno up api`
 
 `neptuno up` starts the chosen services plus everything they `depends_on`.
 Containers start with `docker compose up --detach`. Each repo with a
-`procfiles/<repo>/Procfile` gets an overmind window in the `neptuno-<project>`
-tmux session, with every Procfile line run in the repo's container with
+`procfiles/<repo>/Procfile` gets a window in the `neptuno-<project>` tmux
+session, with every Procfile line in a pane of its own, run in the repo's
+container with
 `docker compose exec <repo>` (through `neptuno container-exec`, see below),
 and Neptuno attaches you to that session. `neptuno down [service...]` stops
 them again. Run with no arguments inside a repo's folder under `environments/`,
 `dockerfiles/`, `procfiles/` or `repos/`, `up`, `down` and `env show` act on
-that repo. You need Docker or Podman (see [Podman](#podman)), tmux and
-[overmind](https://github.com/DarthSim/overmind) installed.
+that repo. You need Docker or Podman (see [Podman](#podman)) and tmux 3.2 or
+newer installed.
 
 After changing a Dockerfile, `neptuno rebuild [service...]` builds the
 image again with `docker compose build` (or Podman's), recreates the
@@ -347,18 +349,20 @@ as with `up` but aren't rebuilt. `--no-cache` skips the build cache and
 whose folder you are in, or shows a menu of the services `compose.yml`
 builds.
 
-Overmind runs in the background with `--any-can-die`, so a process that
-crashes or exits leaves the rest running, and it gives every process its own
-tmux window. A repo's window shows those per-process windows; overmind's tmux
-is nested inside Neptuno's, so press the prefix twice to reach it (`Ctrl-b
-Ctrl-b n` for the next process, `Ctrl-b Ctrl-b d` to detach). Detaching or
-closing the repo's window leaves its processes running, and the next
-`neptuno up` reconnects to them. When a process exits or you stop it with
-Ctrl-C, its window turns into a shell on the host, in the project folder,
-with a note on how to run it again: `neptuno restart <repo>:<process>`
-(`neptuno restart <repo>` restarts all of a repo's processes). `exit` or
-Ctrl-D in that shell closes the window, and `neptuno restart` reopens it. Your own
-`~/.tmux.conf` still applies inside overmind's session.
+Each process runs in its own pane, so one that crashes or exits leaves the
+rest running, and each pane is a real terminal: Ctrl-C, debuggers and REPLs
+work as they do in any shell. The panes are labelled with their process
+names. Detaching from tmux leaves everything running, and the next
+`neptuno up` finds the processes where they are. When a process exits or you
+stop it with Ctrl-C, its pane turns into a shell on the host, in the project
+folder, with a note on how to run it again: `neptuno restart
+<repo>:<process>` (`neptuno restart <repo>` restarts all of a repo's
+processes). `neptuno restart` stops a process with SIGTERM, waits for it to
+exit (killing it after eight seconds) and runs it again in the same pane.
+`exit` or Ctrl-D in a shell closes its pane, and `neptuno restart` opens it
+again; once every pane of a repo is closed, `neptuno restart <repo>` starts
+the repo's processes again. Each process gets `NEPTUNO_RUN`, the ID of the
+run it belongs to (see below).
 
 `neptuno restart` returns once the app is back up, so a test run right after
 it doesn't meet the proxy's 502s. It waits for the restarted processes to run
@@ -376,9 +380,11 @@ repos:
     health: /healthz      # a path on the repo's Caddyfile site, a full URL, or off
 ```
 
-When a repo has more than one overmind daemon, as from starting it twice, or
-one its socket no longer reaches, `neptuno restart` and `neptuno up` stop
-them all and start one in their place, which restarts every process.
+Older versions of Neptuno ran each repo's processes with
+[overmind](https://github.com/DarthSim/overmind), in a tmux server of its own.
+If one of those overmind daemons is still running after an upgrade,
+`neptuno up`, `restart` and `down` stop it, and `neptuno status` and the
+dashboard warn about it until then.
 
 ### Podman
 
@@ -430,17 +436,17 @@ Differences to know about:
 ### Processes left running in a container
 
 `docker compose exec` doesn't stop what it started when its client goes away,
-so a Procfile line that overmind stopped or lost could keep running in the
+so a Procfile line that was stopped or lost could keep running in the
 container with no owner, holding its port. Neptuno prevents that in two ways:
 
 - Each line runs through `neptuno container-exec`, which starts the command
   with `docker compose exec`, TTY and all, plus a quiet second exec that
   watches it. Stopping or restarting the line forwards the signal to the
   command's process group in the container, and if the line goes away any
-  other way (overmind or its tmux killed, the wrapper itself killed), the
+  other way (its tmux pane or server killed, the wrapper itself killed), the
   watcher stops the group: TERM, then KILL five seconds later.
 - Every command records itself under `/dev/shm/neptuno-procs/<run>/`, where
-  the run is a fresh ID for each overmind Neptuno starts. Before `neptuno up`
+  the run is a fresh ID each time Neptuno starts a repo's processes. Before `neptuno up`
   starts or reconnects to a repo's processes, and before `neptuno restart`,
   Neptuno stops whatever is recorded under any other run and says so.
 
@@ -452,9 +458,8 @@ What Neptuno can't clean up safely, it explains. When a process exits because
 its port was taken (`Address already in use`) or Rails says `A server is
 already running`, `neptuno status` and the dashboard say which process holds it
 and whether an earlier run, this run or something started by hand owns it, or
-that the pid file is stale. They also warn about overmind daemons on your
-machine that shouldn't be there: one for a repo that is no longer in the
-project, or two for the same repo. `neptuno down <repo>` stops those.
+that the pid file is stale. They also warn about overmind daemons an older
+Neptuno left running on your machine; `neptuno down <repo>` stops those.
 
 ### Setup at container start
 
@@ -487,7 +492,7 @@ named `neptuno`: Neptuno creates the session if there is none, puts the
 dashboard window back if it was closed, selects it and attaches. Inside tmux
 it switches your client to the session instead of nesting one. Without tmux,
 or with `neptuno dashboard`, the dashboard runs in the current terminal. It
-lists every repo with its state, how many of its overmind processes are
+lists every repo with its state, how many of its processes are
 running, its branch, the commit it is at (`*` when the work tree has
 uncommitted changes), that commit's date and its envs, with the active one in
 brackets (`[local] staging production`), and every other compose service

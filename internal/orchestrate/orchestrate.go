@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/robertoplancarte/neptuno/internal/engine"
 	"github.com/robertoplancarte/neptuno/internal/env"
@@ -33,6 +32,9 @@ type Orchestrator struct {
 	// remembers answers, for a dashboard that asks every few seconds. Nil
 	// probes every server on every call, as `neptuno status` does once.
 	MCPProber *mcp.Prober
+	// Supervisor runs the repos' Procfile processes. Nil runs them in
+	// panes of the project's tmux session.
+	Supervisor Supervisor
 
 	// healthProbe, when set, replaces the GET Restart sends to check that
 	// the app is up, for tests.
@@ -63,7 +65,7 @@ type Plan struct {
 	Services []string
 	// Compose are the services started with docker compose.
 	Compose []string
-	// Repos are the repos that get an overmind window.
+	// Repos are the repos whose processes get a window.
 	Repos []string
 }
 
@@ -93,8 +95,9 @@ func (o *Orchestrator) Plan(selected []string) (Plan, error) {
 	return plan, nil
 }
 
-// Up writes env files and Procfiles, starts the containers, opens one
-// overmind window per repo in the outer tmux session, and attaches to it.
+// Up writes env files and Procfiles, starts the containers, runs each
+// repo's processes in a window of the project's tmux session, and attaches
+// to it.
 func (o *Orchestrator) Up(opts UpOptions) error {
 	p := o.Project
 	if len(opts.Selected) == 0 {
@@ -181,7 +184,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	}
 	for _, repo := range windows {
 		// A recreated container (new env or image) takes the old exec'd
-		// processes with it, so overmind has to start over.
+		// processes with it, so they have to start over.
 		recreated := before[repo] != "" && before[repo] != after[repo]
 		if err := o.openWindow(repo, recreated); err != nil {
 			return err
@@ -258,20 +261,13 @@ func (o *Orchestrator) generatedProcfile(repo string) string {
 	return o.Project.Path(".neptuno", "procfiles", repo, "Procfile")
 }
 
-// socket is the overmind control socket, relative to the project root:
-// overmind runs there, and unix socket paths are limited to about 100 bytes,
-// which an absolute path under a deep home folder can exceed.
-func socket(repo string) string {
-	return filepath.Join(".neptuno", "run", repo+".sock")
-}
-
 // writeProcfile wraps procfiles/<repo>/Procfile. It reports false when the
 // repo has no Procfile, so it runs as a container only.
 func (o *Orchestrator) writeProcfile(repo string) (bool, error) {
 	p := o.Project
 	entries, err := procfile.ParseFile(p.Path("procfiles", repo, "Procfile"))
 	if errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(o.Log, "warning: procfiles/%s/Procfile is missing, so %s runs without overmind\n", repo, repo)
+		fmt.Fprintf(o.Log, "warning: procfiles/%s/Procfile is missing, so %s runs as a container only\n", repo, repo)
 		return false, nil
 	}
 	if err != nil {
@@ -305,13 +301,13 @@ func missingEngine() string {
 	return "docker (or podman)"
 }
 
-func (o *Orchestrator) checkTools(docker, overmind bool) error {
+func (o *Orchestrator) checkTools(docker, processes bool) error {
 	var need []string
 	if docker {
 		need = append(need, engine.Docker)
 	}
-	if overmind {
-		need = append(need, "tmux", "overmind")
+	if processes {
+		need = append(need, "tmux")
 	}
 	var missing []string
 	for _, tool := range need {
@@ -352,60 +348,34 @@ func (o *Orchestrator) hasWindow(repo string) bool {
 	return o.hasSession() && o.Runner.Check(o.Project.Root, "tmux", "list-panes", "-t", o.target(repo))
 }
 
-// openWindow makes sure the repo's overmind is running and has a window in
-// the outer session. Overmind runs as a daemon with --any-can-die, so one
-// process exiting leaves the others running, and it keeps each process in
-// its own tmux window. The repo's window connects to those windows, and
-// closing it leaves the processes running.
+// openWindow makes sure the repo's processes run in its window of the
+// project's session, each in a pane of its own, so one exiting leaves the
+// others running. With restart, or when the window is missing, it stops
+// whatever runs and starts every process again under a new run.
 func (o *Orchestrator) openWindow(repo string, restart bool) error {
-	p := o.Project
-	sock := socket(repo)
-	running := o.Runner.Check(p.Root, "overmind", "status", "-s", sock)
-	// More than one overmind for the repo, as from starting it twice, or
-	// one its socket no longer reaches: they fight over the same ports, so
-	// replace them all with one.
-	daemons := o.hostOverminds()
-	if n := countFor(daemons, repo); n > 1 || n == 1 && !running {
-		o.warnStray(repo, n, running)
-		restart = true
-	}
-	switch {
-	case running && !restart && o.hasWindow(repo):
+	o.stopLegacyOvermind(repo)
+	sup := o.supervisor()
+	if _, running := sup.Processes(repo); running && !restart {
 		o.sweep(repo, o.currentRun(repo))
 		fmt.Fprintf(o.Log, "%s is already running in tmux window %s:%s\n", repo, o.SessionName(), repo)
 		return nil
-	case running && !restart:
-		o.sweep(repo, o.currentRun(repo))
-		fmt.Fprintf(o.Log, "Reconnecting to %s's running processes\n", repo)
-	default:
-		// Replace an overmind whose container was recreated, and a window
-		// that outlived its overmind.
-		answered := running && o.Runner.Check(p.Root, "overmind", "quit", "-s", sock)
-		o.stopStray(repo, daemons, answered)
-		if o.hasWindow(repo) {
-			if err := o.Runner.Run(p.Root, "tmux", "kill-window", "-t", o.target(repo)); err != nil {
-				return err
-			}
-		}
-		run := procs.NewRunID()
-		o.sweep(repo, run)
-		if err := o.startOvermind(repo, run); err != nil {
-			return err
-		}
 	}
-	if o.hasWindow(repo) {
-		return nil
-	}
-	return o.newWindow(repo, o.connectCommand(repo))
-}
-
-// newWindow adds a window to the project's session, creating the session
-// first with the dashboard as its first window.
-func (o *Orchestrator) newWindow(name, command string) error {
-	if err := o.ensureDashboard(); err != nil {
+	entries, err := procfile.ParseFile(o.generatedProcfile(repo))
+	if err != nil {
 		return err
 	}
-	return o.Runner.Run(o.Project.Root, "tmux", "new-window", "-d", "-t", "="+o.SessionName()+":", "-n", name, "-c", o.Project.Root, command)
+	// Replace processes whose container was recreated, and a window
+	// that outlived them.
+	if err := sup.Stop(repo); err != nil {
+		return err
+	}
+	run := procs.NewRunID()
+	if err := o.setRun(repo, run); err != nil {
+		return err
+	}
+	o.sweep(repo, run)
+	fmt.Fprintf(o.Log, "Starting %s's processes\n", repo)
+	return sup.Start(repo, run, entries)
 }
 
 // OpenDashboard shows the dashboard in the project's tmux session. It
@@ -475,14 +445,14 @@ func (o *Orchestrator) splitClaude(args []string) error {
 		"-t", o.target(DashboardWindow), "-c", o.Project.Root, claudeCommand(args))
 }
 
-// runFile holds the ID of the repo's current overmind run, relative to the
-// project root.
+// runFile holds the ID of the repo's current run, relative to the project
+// root: a fresh one each time neptuno starts all of the repo's processes.
 func runFile(repo string) string {
 	return filepath.Join(".neptuno", "run", repo+".run")
 }
 
-// currentRun is the ID of the run of the repo's overmind, or "" when it is
-// unknown, as for an overmind an older neptuno started.
+// currentRun is the ID of the repo's current run, or "" when it has none,
+// as after neptuno down.
 func (o *Orchestrator) currentRun(repo string) string {
 	b, err := os.ReadFile(o.Project.Path(runFile(repo)))
 	if err != nil {
@@ -492,8 +462,8 @@ func (o *Orchestrator) currentRun(repo string) string {
 }
 
 // sweep stops the processes in a container-mode repo's container that any
-// overmind run but run started, such as those of an overmind that was
-// killed or replaced without stopping them. It does nothing when run is
+// run but run started, such as those of processes that were killed or
+// replaced without stopping them. It does nothing when run is
 // unknown or the container is not running.
 func (o *Orchestrator) sweep(repo, run string) {
 	p := o.Project
@@ -509,99 +479,13 @@ func (o *Orchestrator) sweep(repo, run string) {
 	}
 }
 
-// startOvermind starts the repo's overmind as a daemon for run and waits
-// for its socket to answer.
-func (o *Orchestrator) startOvermind(repo, run string) error {
-	p := o.Project
-	sock := socket(repo)
-	if err := os.MkdirAll(p.Path(filepath.Dir(sock)), 0o755); err != nil {
+// setRun records run as the repo's current run.
+func (o *Orchestrator) setRun(repo, run string) error {
+	path := o.Project.Path(runFile(repo))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	_ = os.Remove(p.Path(sock)) // stale from a crashed overmind
-
-	if err := os.WriteFile(p.Path(runFile(repo)), []byte(run+"\n"), 0o644); err != nil {
-		return err
-	}
-	if err := o.writeTmuxConfig(repo, run); err != nil {
-		return err
-	}
-
-	fmt.Fprintf(o.Log, "Starting overmind for %s\n", repo)
-	if _, err := o.Runner.Output(p.Root, "overmind", "start", "--daemonize", "--any-can-die",
-		"-f", o.generatedProcfile(repo), "-d", p.Root, "-s", sock, "-w", p.Name+"-"+repo,
-		"-F", tmuxConfig(repo)); err != nil {
-		return fmt.Errorf("starting overmind for %s: %w", repo, err)
-	}
-	// overmind start returns before the daemon listens on its socket.
-	for i := 0; i < 50; i++ {
-		if o.Runner.Check(p.Root, "overmind", "status", "-s", sock) {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("overmind for %s did not start; see `overmind echo -s %s` in %s", repo, sock, p.Root)
-}
-
-// overmindTmuxFile holds the socket of overmind's tmux server for the repo,
-// relative to the project root.
-func overmindTmuxFile(repo string) string {
-	return filepath.Join(".neptuno", "run", repo+".tmux-socket")
-}
-
-// tmuxConfig is the config overmind's tmux server for the repo starts with,
-// relative to the project root.
-func tmuxConfig(repo string) string {
-	return filepath.Join(".neptuno", "run", repo+".tmux.conf")
-}
-
-// writeTmuxConfig writes the repo's overmind tmux config. It loads the
-// user's own tmux config, as tmux does without one, tags every process
-// with the run, and turns the window of a process that exits into a shell
-// on the host, through `neptuno pane-died`, instead of leaving a dead pane.
-func (o *Orchestrator) writeTmuxConfig(repo, run string) error {
-	conf := "# Generated by neptuno for overmind's tmux session.\n" +
-		"source-file -q ~/.tmux.conf\n" +
-		"source-file -q ~/.config/tmux/tmux.conf\n" +
-		// neptuno run in a process's window, such as `neptuno claude` in
-		// the shell a dead process leaves, finds the outer session here.
-		fmt.Sprintf("set-environment -g %s %s\n", OuterTmuxEnv, procfile.Quote(outerTmuxSocket())) +
-		// container-exec records each process under its run, so the next
-		// up or restart can stop those an earlier run left behind.
-		fmt.Sprintf("set-environment -g %s %s\n", procs.RunEnv, procfile.Quote(run)) +
-		// Restart finds the session's windows through this socket.
-		fmt.Sprintf(`run-shell "echo '#{socket_path}' > %s"`, procfile.Quote(o.Project.Path(overmindTmuxFile(repo)))) + "\n" +
-		fmt.Sprintf(`set-hook -g pane-died "run-shell \"%s pane-died %s '#{socket_path}' '#{pane_id}' '#{window_name}' '#{pane_dead_status}' %s\""`,
-			procfile.Quote(o.Neptuno), repo, procfile.Quote(o.Project.Root)) + "\n"
-	return os.WriteFile(o.Project.Path(tmuxConfig(repo)), []byte(conf), 0o644)
-}
-
-// OuterTmuxEnv names the variable that tells neptuno, inside overmind's tmux
-// session, which tmux server holds the project's outer session.
-const OuterTmuxEnv = "NEPTUNO_TMUX"
-
-// outerTmuxSocket is the socket of the tmux server the outer session lives
-// on: the one neptuno runs in, or tmux's default server.
-func outerTmuxSocket() string {
-	if sock, _, _ := strings.Cut(os.Getenv("TMUX"), ","); sock != "" {
-		return sock
-	}
-	dir := os.Getenv("TMUX_TMPDIR")
-	if dir == "" {
-		dir = "/tmp"
-	}
-	return filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()), "default")
-}
-
-// UseOuterTmux points tmux commands at the outer session's server when
-// neptuno runs inside overmind's tmux session. Without it, `neptuno claude`
-// run there would look for the dashboard in overmind's server and switch
-// the nested client away from the process windows.
-func UseOuterTmux() {
-	outer := os.Getenv(OuterTmuxEnv)
-	sock, _, _ := strings.Cut(os.Getenv("TMUX"), ",")
-	if outer != "" && sock != "" && sock != outer {
-		os.Setenv("TMUX", outer+",0,0")
-	}
+	return os.WriteFile(path, []byte(run+"\n"), 0o644)
 }
 
 // deadPaneMark starts DeadPaneCommand, so the pane-died hook can tell the
@@ -609,8 +493,7 @@ func UseOuterTmux() {
 const deadPaneMark = ": neptuno-shell; "
 
 // claudeMark starts the command of the Claude Code pane below the
-// dashboard, so Claude can find it again. Older neptunos started Claude's
-// tab in overmind's session with it too.
+// dashboard, so Claude can find it again.
 const claudeMark = ": neptuno-claude; "
 
 // ClosesOnExit reports whether the pane-died hook closes a pane with this
@@ -630,82 +513,6 @@ func DeadPaneCommand(repo, process, status string) string {
 	}
 	msg := fmt.Sprintf("%s %s. Run it again with: neptuno restart %s:%s", process, exited, repo, process)
 	return deadPaneMark + fmt.Sprintf(`echo; echo %s; echo; exec "${SHELL:-/bin/sh}"`, procfile.Quote(msg))
-}
-
-// reopenClosedWindows gives each process being restarted whose window was
-// closed, by exiting the shell a dead process leaves, a placeholder window:
-// overmind restarts a process in its window by name, and skips a missing
-// one.
-func (o *Orchestrator) reopenClosedWindows(repo, process string) error {
-	p := o.Project
-	open, sock, ok := o.overmindWindows(repo)
-	if !ok {
-		return nil
-	}
-	entries, err := procfile.ParseFile(o.generatedProcfile(repo))
-	if err != nil {
-		return err
-	}
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name)
-	}
-	if process != "" {
-		if !slices.Contains(names, process) {
-			return fmt.Errorf("%s has no %q process; its Procfile has %s", repo, process, strings.Join(names, ", "))
-		}
-		names = []string{process}
-	}
-	for _, name := range names {
-		if !slices.Contains(open, name) {
-			if err := o.Runner.Run(p.Root, "tmux", "-S", sock, "new-window", "-d", "-n", name, "sleep 60"); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// overmindWindows lists the windows of the repo's overmind session and the
-// socket of its tmux server. ok is false when they are unknown: overmind is
-// not running, or an older neptuno started it.
-func (o *Orchestrator) overmindWindows(repo string) (windows []string, sock string, ok bool) {
-	b, err := os.ReadFile(o.Project.Path(overmindTmuxFile(repo)))
-	if err != nil {
-		return nil, "", false
-	}
-	sock = strings.TrimSpace(string(b))
-	out, err := o.Runner.Output(o.Project.Root, "tmux", "-S", sock, "list-windows", "-a", "-F", "#{window_name}")
-	if err != nil {
-		return nil, "", false
-	}
-	return strings.Fields(out), sock, true
-}
-
-// connectCommand is the shell command the repo's window runs: it attaches to
-// overmind's tmux session, which has a window per process, and offers to
-// reconnect after a detach until overmind stops. overmind answers on its
-// socket before its tmux session exists, so a failed connect is retried
-// quietly for a few seconds before its error is shown.
-func (o *Orchestrator) connectCommand(repo string) string {
-	sock := procfile.Quote(socket(repo))
-	status := "overmind status -s " + sock + " >/dev/null 2>&1"
-	// overmind's session is a separate tmux server, nested in this one.
-	connect := "env -u TMUX overmind connect -s " + sock
-	return strings.Join([]string{
-		"tries=0",
-		"while " + status,
-		"do if " + connect + " 2>/dev/null",
-		"then tries=0; " + status + " || break",
-		`echo; echo "Detached from ` + repo + `'s processes. Press enter to reconnect."; read _`,
-		"elif [ $tries -lt 20 ]",
-		"then tries=$((tries+1)); sleep 0.5",
-		"else " + connect,
-		`echo; echo "Could not connect to ` + repo + `'s processes. Press enter to retry."; read _; tries=0`,
-		"fi",
-		"done",
-		`echo; echo "overmind for ` + repo + ` has stopped. Press enter to close this window."; read _`,
-	}, "; ")
 }
 
 // containerIDs maps container-mode repos to their running container, if any.
@@ -729,8 +536,8 @@ func (o *Orchestrator) attach() error {
 	return o.Runner.Attach(o.Project.Root, "tmux", "attach-session", "-t", "="+o.SessionName())
 }
 
-// Down stops overmind and the containers. With no names it stops everything
-// and closes the tmux session.
+// Down stops the repos' processes and the containers. With no names it
+// stops everything and closes the tmux session.
 func (o *Orchestrator) Down(names []string) error {
 	p := o.Project
 	if err := o.hook("before_down", p.Config.Hooks.BeforeDown); err != nil {
@@ -753,27 +560,21 @@ func (o *Orchestrator) Down(names []string) error {
 		}
 	}
 
+	sup := o.supervisor()
 	for _, repo := range repos {
-		if !p.IsRepo(repo) && countFor(daemons, repo) == 0 {
+		if countFor(daemons, repo) > 0 || o.legacyFiles(repo) {
+			o.stopLegacyOvermind(repo)
+		}
+		if !p.IsRepo(repo) {
 			continue
 		}
-		answered := false
-		if _, err := os.Stat(p.Path(socket(repo))); err == nil {
-			fmt.Fprintf(o.Log, "Stopping overmind for %s\n", repo)
-			answered = o.Runner.Check(p.Root, "overmind", "quit", "-s", socket(repo))
-			if !answered {
-				fmt.Fprintf(o.Log, "warning: overmind for %s did not answer; closing its window\n", repo)
+		if _, running := sup.Processes(repo); running || o.hasWindow(repo) {
+			fmt.Fprintf(o.Log, "Stopping %s's processes\n", repo)
+			if err := sup.Stop(repo); err != nil {
+				fmt.Fprintf(o.Log, "warning: could not stop %s's processes: %v\n", repo, err)
 			}
 		}
-		// A daemon the socket does not reach, such as one whose socket a
-		// second start replaced, or one for a repo no longer in the
-		// project.
-		if n := countFor(daemons, repo); n > 1 || n == 1 && !answered {
-			o.stopHostOverminds(repo, daemons)
-		}
-		if o.hasWindow(repo) {
-			_ = o.Runner.Run(p.Root, "tmux", "kill-window", "-t", o.target(repo))
-		}
+		_ = os.Remove(p.Path(runFile(repo)))
 	}
 
 	if len(names) == 0 {

@@ -45,7 +45,7 @@ func (s *Server) addOwnTools() {
 
 	sdk.AddTool(s.Server, &sdk.Tool{
 		Name:        "neptuno_status",
-		Description: "Lists every repo and compose service of the project with its state, its overmind processes, and each repo's branch, commit and env.",
+		Description: "Lists every repo and compose service of the project with its state, its Procfile processes, and each repo's branch, commit and env.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
 		out, err := s.neptuno(ctx, "status")
@@ -77,7 +77,7 @@ func (s *Server) addOwnTools() {
 
 	sdk.AddTool(s.Server, &sdk.Tool{
 		Name:        "neptuno_restart",
-		Description: "Restarts a running repo's Procfile processes, or one of them with repo:process, then waits until they run again and the app answers its health check through the proxy (/up for Rails), so tests can run right after it. A repo with stray overmind daemons gets them replaced with one.",
+		Description: "Restarts a running repo's Procfile processes, or one of them with repo:process, then waits until they run again and the app answers its health check through the proxy (/up for Rails), so tests can run right after it.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in restartArgs) (*sdk.CallToolResult, any, error) {
 		out, err := s.neptuno(ctx, "restart", in.Target)
 		return textResult(out, err), nil, nil
@@ -122,7 +122,7 @@ func (s *Server) addOwnTools() {
 			in.Lines = 100
 		}
 		if p.IsRepo(in.Service) && p.RunMode(in.Service) == project.RunHost {
-			return errorResult(in.Service + " runs on the host, so its output is in its tmux window, not in docker"), nil, nil
+			return errorResult(in.Service + " runs on the host, so its output is in its panes of the tmux session, not in docker"), nil, nil
 		}
 		out, err := s.opts.Run(ctx, p.Root, "docker", "compose", "logs", "--no-color", "--tail", strconv.Itoa(in.Lines), in.Service)
 		return textResult(out, err), nil, nil

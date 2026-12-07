@@ -54,7 +54,7 @@ func (f *fakeRunner) Run(dir, name string, args ...string) error {
 		delete(f.windows, target[strings.LastIndex(target, ":")+1:])
 	}
 	if name == "tmux" && args[0] == "split-window" {
-		f.panes += "%9\t" + args[len(args)-1] + "\n"
+		f.panes += "%9" + paneSep + args[len(args)-1] + "\n"
 	}
 	if name == "tmux" && (args[0] == "new-session" || args[0] == "new-window") {
 		f.sessions = true
@@ -200,7 +200,7 @@ services:
 		t.Fatal(err)
 	}
 	f := &fakeRunner{windows: map[string]bool{}, overminds: map[string]bool{}, containers: map[string][]string{}}
-	return &Orchestrator{Project: p, Runner: f, Log: io.Discard, Neptuno: "/bin/neptuno"}, f
+	return &Orchestrator{Project: p, Runner: f, Log: io.Discard, Neptuno: "/bin/neptuno", Supervisor: newFakeSupervisor()}, f
 }
 
 func TestUp(t *testing.T) {
@@ -223,14 +223,17 @@ func TestUp(t *testing.T) {
 		"docker compose up --detach postgres api valkey web",
 		"tmux new-session -d -s neptuno-acme -n neptuno -c ROOT /bin/neptuno dashboard",
 		claudeSplit("ROOT"),
-		"overmind start --daemonize --any-can-die -f ROOT/.neptuno/procfiles/api/Procfile -d ROOT -s .neptuno/run/api.sock -w acme-api -F .neptuno/run/api.tmux.conf",
-		"tmux new-window -d -t =neptuno-acme: -n api -c ROOT " + o.connectCommand("api"),
-		"overmind start --daemonize --any-can-die -f ROOT/.neptuno/procfiles/docs/Procfile -d ROOT -s .neptuno/run/docs.sock -w acme-docs -F .neptuno/run/docs.tmux.conf",
-		"tmux new-window -d -t =neptuno-acme: -n docs -c ROOT " + o.connectCommand("docs"),
 		"attach: tmux attach-session -t =neptuno-acme",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	sup := fakeSup(o)
+	if want := []string{"stop api", "start api web,worker", "stop docs", "start docs docs"}; !reflect.DeepEqual(sup.calls, want) {
+		t.Errorf("supervisor calls = %q, want %q", sup.calls, want)
+	}
+	if sup.runs[0] == "" || sup.runs[0] != o.currentRun("api") || sup.runs[1] != o.currentRun("docs") {
+		t.Errorf("runs = %q, recorded %q and %q", sup.runs, o.currentRun("api"), o.currentRun("docs"))
 	}
 
 	procfile := read(t, filepath.Join(root, ".neptuno/procfiles/api/Procfile"))
@@ -279,7 +282,8 @@ func TestUp(t *testing.T) {
 func TestUpSkipsRunningWindowsAndSwitchesInsideTmux(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
 	o, f := setup(t)
-	f.sessions, f.windows["api"], f.overminds[socket("api")] = true, true, true
+	f.sessions, f.windows["api"] = true, true
+	fakeSup(o).running("api", "web", "worker")
 
 	if err := o.Up(UpOptions{Selected: []string{"api"}}); err != nil {
 		t.Fatal(err)
@@ -293,47 +297,23 @@ func TestUpSkipsRunningWindowsAndSwitchesInsideTmux(t *testing.T) {
 	if !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
 	}
+	if calls := fakeSup(o).calls; calls != nil {
+		t.Errorf("restarted running processes: %q", calls)
+	}
 }
 
-func TestUpRestartsOvermindWhenContainerIsRecreated(t *testing.T) {
+func TestUpRestartsProcessesWhenContainerIsRecreated(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f := setup(t)
-	f.sessions, f.windows["api"], f.overminds[socket("api")] = true, true, true
+	f.sessions, f.windows["api"] = true, true
+	fakeSup(o).running("api", "web", "worker")
 	f.containers["api"] = []string{"old", "new"}
 
 	if err := o.Up(UpOptions{Selected: []string{"api"}, Detach: true}); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, c := range f.cmds {
-		got = append(got, strings.Fields(c)[0]+" "+strings.Fields(c)[1])
-	}
-	want := []string{"docker compose", "tmux new-window", "tmux split-window", "overmind quit", "tmux kill-window", "overmind start", "tmux new-window"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("commands:\n%s\nwant prefixes %v", strings.Join(f.cmds, "\n"), want)
-	}
-}
-
-func TestConnectCommandIsValidShell(t *testing.T) {
-	o, _ := setup(t)
-	if out, err := exec.Command("sh", "-n", "-c", o.connectCommand("api")).CombinedOutput(); err != nil {
-		t.Fatalf("sh -n: %v\n%s", err, out)
-	}
-}
-
-func TestUpReconnectsToRunningOvermind(t *testing.T) {
-	t.Setenv("TMUX", "")
-	o, f := setup(t)
-	f.overminds[socket("api")] = true // its window was closed
-
-	if err := o.Up(UpOptions{Selected: []string{"api"}, Detach: true}); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.cmds) != 4 || !strings.HasPrefix(f.cmds[1], "tmux new-session -d -s neptuno-acme -n neptuno ") ||
-		!strings.HasPrefix(f.cmds[2], "tmux split-window ") ||
-		!strings.HasPrefix(f.cmds[3], "tmux new-window -d -t =neptuno-acme: -n api ") ||
-		!strings.Contains(f.cmds[3], "overmind connect") {
-		t.Errorf("commands:\n%s\nwant compose up and a window that connects, without restarting overmind", strings.Join(f.cmds, "\n"))
+	if want := []string{"stop api", "start api web,worker"}; !reflect.DeepEqual(fakeSup(o).calls, want) {
+		t.Errorf("supervisor calls = %q, want %q", fakeSup(o).calls, want)
 	}
 }
 
@@ -350,16 +330,22 @@ func TestUpServicesOnlySkipsTmux(t *testing.T) {
 func TestDown(t *testing.T) {
 	o, f := setup(t)
 	f.sessions, f.windows["api"] = true, true
+	fakeSup(o).running("api", "web")
+	if err := o.setRun("api", "r1"); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := o.Down([]string{"api"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"tmux kill-window -t =neptuno-acme:api",
-		"docker compose stop api",
-	}
-	if !reflect.DeepEqual(f.cmds, want) {
+	if want := []string{"docker compose stop api"}; !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+	if want := []string{"stop api"}; !reflect.DeepEqual(fakeSup(o).calls, want) {
+		t.Errorf("supervisor calls = %q, want %q", fakeSup(o).calls, want)
+	}
+	if o.currentRun("api") != "" {
+		t.Error("down left api's run recorded, so restart would start it again")
 	}
 
 	f.cmds = nil
@@ -380,25 +366,10 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
-func TestUpWritesTmuxConfigWithPaneDiedHook(t *testing.T) {
-	t.Setenv("TMUX", "")
-	o, _ := setup(t)
-	if err := o.Up(UpOptions{Selected: []string{"api"}, Detach: true}); err != nil {
-		t.Fatal(err)
-	}
-	conf := read(t, filepath.Join(o.Project.Root, ".neptuno/run/api.tmux.conf"))
-	if !strings.Contains(conf, "source-file -q ~/.tmux.conf") ||
-		!strings.Contains(conf, "set-environment -g NEPTUNO_TMUX ") ||
-		!strings.Contains(conf, `run-shell "echo '#{socket_path}' > `) ||
-		!strings.Contains(conf, `set-hook -g pane-died "run-shell \"/bin/neptuno pane-died api '#{socket_path}' '#{pane_id}'`) {
-		t.Errorf("tmux config:\n%s", conf)
-	}
-}
-
-// TestUpSweepsEarlierRuns checks that a new overmind gets a fresh run ID,
-// in its tmux config, and that the container is swept of every other run's
-// processes first; and that up and restart, with overmind running, sweep
-// for the run they find.
+// TestUpSweepsEarlierRuns checks that processes started afresh get a new
+// run ID, and that the container is swept of every other run's processes
+// first; and that up and restart, with the processes running, sweep for the
+// run they find.
 func TestUpSweepsEarlierRuns(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f := setup(t)
@@ -415,9 +386,8 @@ func TestUpSweepsEarlierRuns(t *testing.T) {
 	if o.currentRun("docs") == "" {
 		t.Error("no run recorded for docs")
 	}
-	conf := read(t, filepath.Join(o.Project.Root, ".neptuno/run/api.tmux.conf"))
-	if !strings.Contains(conf, "set-environment -g NEPTUNO_RUN "+run+"\n") {
-		t.Errorf("tmux config does not set the run %s:\n%s", run, conf)
+	if got := fakeSup(o).runs[0]; got != run {
+		t.Errorf("processes started for run %q, want %q", got, run)
 	}
 	want := []string{"docker compose exec -T -e NEPTUNO_RUN=" + run + " api sh -c"}
 	if !reflect.DeepEqual(f.execs, want) {
@@ -427,7 +397,7 @@ func TestUpSweepsEarlierRuns(t *testing.T) {
 		t.Errorf("log:\n%s", log.String())
 	}
 
-	// overmind is running now: up reconnects and sweeps for its run.
+	// The processes run now: up leaves them and sweeps for their run.
 	f.execs = nil
 	if err := o.Up(UpOptions{Selected: []string{"api"}, Detach: true}); err != nil {
 		t.Fatal(err)
@@ -457,57 +427,45 @@ func TestDeadPaneCommand(t *testing.T) {
 }
 
 func TestRestart(t *testing.T) {
-	o, f := setup(t)
+	o, _ := setup(t)
+	sup := fakeSup(o)
 	if err := o.Restart("api", "web", RestartOptions{}); err == nil {
-		t.Error("restarted api although its overmind is not running")
+		t.Error("restarted api although it is not running")
 	}
-	f.overminds[socket("api")] = true
+	sup.running("api", "web", "worker")
+	if err := o.setRun("api", "r1"); err != nil {
+		t.Fatal(err)
+	}
 	if err := o.Restart("api", "web", RestartOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if last := f.cmds[len(f.cmds)-1]; last != "overmind restart -s .neptuno/run/api.sock web" {
-		t.Errorf("ran %q", last)
-	}
-}
-
-func TestRestartReopensClosedWindows(t *testing.T) {
-	t.Setenv("TMUX", "")
-	o, f := setup(t)
-	if err := o.Up(UpOptions{Selected: []string{"api"}, Detach: true}); err != nil {
-		t.Fatal(err)
-	}
-	// overmind's tmux server records its socket on start.
-	if err := os.WriteFile(o.Project.Path(overmindTmuxFile("api")), []byte("/tmp/om\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f.overmindWindows = "web\n" // the worker window was closed
-	f.cmds = nil
-	if err := o.Restart("api", "", RestartOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"tmux -S /tmp/om new-window -d -n worker sleep 60",
-		"overmind restart -s .neptuno/run/api.sock",
-	}
-	if !reflect.DeepEqual(f.cmds, want) {
-		t.Errorf("commands:\n%s", strings.Join(f.cmds, "\n"))
+	if want := []string{"restart api web"}; !reflect.DeepEqual(sup.calls, want) || sup.runs[0] != "r1" {
+		t.Errorf("supervisor calls = %q runs %q, want %q in r1", sup.calls, sup.runs, want)
 	}
 	if err := o.Restart("api", "nope", RestartOptions{}); err == nil || !strings.Contains(err.Error(), "web, worker") {
 		t.Errorf("unknown process: %v", err)
 	}
 }
 
-func TestUseOuterTmux(t *testing.T) {
-	t.Setenv(OuterTmuxEnv, "/tmp/tmux-0/default")
-	t.Setenv("TMUX", "/tmp/tmux-0/overmind-acme-api-x,12,0")
-	UseOuterTmux()
-	if got := os.Getenv("TMUX"); got != "/tmp/tmux-0/default,0,0" {
-		t.Errorf("inside overmind's session, TMUX = %q", got)
+// TestRestartReopensAClosedWindow checks that a repo whose window was
+// closed, by exiting the shells its processes left, starts again.
+func TestRestartReopensAClosedWindow(t *testing.T) {
+	t.Setenv("TMUX", "")
+	o, _ := setup(t)
+	var log strings.Builder
+	o.Log = &log
+	if err := o.setRun("api", "r1"); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("TMUX", "/tmp/tmux-0/default,5,1")
-	UseOuterTmux()
-	if got := os.Getenv("TMUX"); got != "/tmp/tmux-0/default,5,1" {
-		t.Errorf("in the outer session, TMUX = %q", got)
+	if err := o.Restart("api", "web", RestartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sup := fakeSup(o)
+	if want := []string{"stop api", "start api web,worker"}; !reflect.DeepEqual(sup.calls, want) {
+		t.Errorf("supervisor calls = %q, want %q", sup.calls, want)
+	}
+	if !strings.Contains(log.String(), "Restarting all of api's processes, not only web") || o.currentRun("api") == "r1" {
+		t.Errorf("run %s, log:\n%s", o.currentRun("api"), log.String())
 	}
 }
 
@@ -631,7 +589,8 @@ func TestUpResolvesEnvAgainAfterBeforeUpHook(t *testing.T) {
 func TestUpRebuild(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f := setup(t)
-	f.sessions, f.windows["api"], f.overminds[socket("api")] = true, true, true
+	f.sessions, f.windows["api"] = true, true
+	fakeSup(o).running("api", "web", "worker")
 	f.containers["api"] = []string{"old", "new"}
 	if err := state.Save(o.Project.Root, state.State{LastUp: []string{"web"}}); err != nil {
 		t.Fatal(err)
@@ -648,9 +607,8 @@ func TestUpRebuild(t *testing.T) {
 		t.Errorf("commands:\n%s\nwant them to start with:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
 	}
 	// The recreated container takes the processes with it.
-	if !slices.ContainsFunc(f.cmds, func(c string) bool { return strings.HasPrefix(c, "overmind quit") }) ||
-		!slices.ContainsFunc(f.cmds, func(c string) bool { return strings.HasPrefix(c, "overmind start") }) {
-		t.Errorf("overmind was not restarted:\n%s", strings.Join(f.cmds, "\n"))
+	if want := []string{"stop api", "start api web,worker"}; !reflect.DeepEqual(fakeSup(o).calls, want) {
+		t.Errorf("processes were not restarted: %q", fakeSup(o).calls)
 	}
 	st, err := state.Load(o.Project.Root)
 	if err != nil {

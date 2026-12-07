@@ -1,8 +1,8 @@
 // Package procs keeps the processes that Procfile lines run in containers
-// from outliving the overmind that started them.
+// from outliving the run that started them.
 //
 // docker compose exec does not stop the process it started when its client
-// goes away, so a Procfile line that overmind stops, restarts or loses, or
+// goes away, so a Procfile line that is stopped, restarted or lost, or
 // whose tmux server dies, would leave its command running in the container
 // with no owner. Two things prevent that:
 //
@@ -11,7 +11,7 @@
 //     ends, even when it is killed. The watchdog forwards the signals Exec
 //     gets to the command's process group, and stops the group once the
 //     pipe closes.
-//   - Every command is recorded under the run of the overmind that started
+//   - Every command is recorded under the run that started
 //     it, and SweepScript, which neptuno runs before it starts or restarts a
 //     repo's processes, stops those recorded under any other run.
 //
@@ -39,15 +39,16 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/procfile"
 )
 
-// RunEnv names the variable that holds the ID of the overmind run a
-// process belongs to. neptuno sets it in overmind's tmux session.
+// RunEnv names the variable that holds the ID of the run a process
+// belongs to. neptuno sets it in each process's tmux pane.
 const RunEnv = "NEPTUNO_RUN"
 
 // ProcEnv names the variable that tells the container which file under
 // procfile.ProcsDir records a process.
 const ProcEnv = "NEPTUNO_PROC"
 
-// NewRunID returns a fresh ID for an overmind run.
+// NewRunID returns a fresh ID for a run: each time neptuno starts all of a
+// repo's processes.
 func NewRunID() string {
 	return time.Now().UTC().Format("20060102T150405") + "-" + randomHex(3)
 }
@@ -119,7 +120,7 @@ type ExecOptions struct {
 	Process string
 	// Script is the shell script to run, from procfile.ContainerScript.
 	Script string
-	// Run is the overmind run the process belongs to.
+	// Run is the run the process belongs to.
 	Run string
 	// Docker is the command that runs compose, such as "docker" for
 	// `docker compose`; empty means the machine's engine's compose, such
@@ -137,7 +138,7 @@ type ExecOptions struct {
 }
 
 // Exec runs a Procfile line in its container and returns its exit status.
-// It forwards SIGINT, SIGTERM and SIGQUIT, which overmind sends to stop the
+// It forwards SIGINT, SIGTERM and SIGQUIT, which neptuno restart and Ctrl-C send to stop the
 // line, to the command's process group in the container, and a SIGHUP,
 // which means the line's terminal went away, ends the line.
 func Exec(opts ExecOptions) int {
@@ -162,8 +163,8 @@ func Exec(opts ExecOptions) int {
 		defer signal.Stop(sigs)
 	}
 
-	// The watchdog gets its own process group, so the signals overmind
-	// sends the line's group reach it only through the pipe, in order.
+	// The watchdog gets its own process group, so the signals sent to the
+	// line's group reach it only through the pipe, in order.
 	watch := exec.Command(docker, append(append(append(slices.Clone(composeArgs), "exec", "-T"), env...), opts.Service, "sh", "-c", WatchScript)...)
 	watch.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	pipe, err := watch.StdinPipe()

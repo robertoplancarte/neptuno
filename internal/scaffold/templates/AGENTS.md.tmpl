@@ -2,7 +2,7 @@
 
 This folder is a [Neptuno](https://github.com/robertoplancarte/neptuno)
 project: a development environment for several repos, run with docker
-compose (or podman compose), overmind and tmux. Run every command below from
+compose (or podman compose) and tmux. Run every command below from
 this folder. `neptuno compose` runs whichever compose this machine has.
 
 ## Layout
@@ -12,7 +12,7 @@ this folder. `neptuno compose` runs whichever compose this machine has.
   its own `AGENTS.md` or `CLAUDE.md` before changing it).
 - `dockerfiles/<repo>/`: the repo's development Dockerfile and its
   `entrypoint.sh`, which runs setup such as `bundle install` at every start.
-- `procfiles/<repo>/Procfile`: the processes overmind runs for the repo.
+- `procfiles/<repo>/Procfile`: the processes Neptuno runs for the repo, each in a tmux pane.
 - `environments/`: env files, later wins: `_shared/base.env`,
   `_shared/<env>.env`, `<repo>/base.env`, `<repo>/<env>.env`, then the
   git-ignored personal overrides `_shared/*.local.env` (every repo) and

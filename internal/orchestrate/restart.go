@@ -11,11 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/robertoplancarte/neptuno/internal/mcp"
+	"github.com/robertoplancarte/neptuno/internal/procfile"
 	"github.com/robertoplancarte/neptuno/internal/proxy"
 )
 
@@ -23,63 +23,73 @@ import (
 type RestartOptions struct {
 	// Wait is how long Restart waits for the restarted processes to run
 	// again and the repo's app to answer its health check. Zero returns as
-	// soon as overmind has been told to restart.
+	// soon as the processes have been started again.
 	Wait time.Duration
 }
 
 // DefaultRestartWait is how long `neptuno restart` waits for the app.
 const DefaultRestartWait = 90 * time.Second
 
-// pollInterval is how often Restart looks at overmind and the app while it
-// waits.
+// pollInterval is how often Restart looks at the processes and the app
+// while it waits.
 var pollInterval = 500 * time.Millisecond
 
-// Restart restarts a repo's processes, or one of them, through its running
-// overmind. When the repo has more than one overmind daemon, or one its
-// socket no longer reaches, it replaces them with one, which restarts every
-// process. With opts.Wait it then waits for the processes to run again and
-// for the app to answer its health check, so a test run right after it
-// doesn't meet the proxy's 502s.
+// Restart restarts a repo's processes, or one of them, in their panes. A
+// process whose pane was closed gets a new one, and a repo whose window was
+// closed starts again. With opts.Wait it then waits for the processes to
+// run again and for the app to answer its health check, so a test run right
+// after it doesn't meet the proxy's 502s.
 func (o *Orchestrator) Restart(repo, process string, opts RestartOptions) error {
 	p := o.Project
 	if !p.IsRepo(repo) {
 		return fmt.Errorf("unknown repo %q", repo)
 	}
-	sock := socket(repo)
-	running := o.Runner.Check(p.Root, "overmind", "status", "-s", sock)
-	daemons := o.hostOverminds()
-	n := countFor(daemons, repo)
-	if !running && n == 0 {
+	sup := o.supervisor()
+	_, running := sup.Processes(repo)
+	run := o.currentRun(repo)
+	legacy := countFor(o.hostOverminds(), repo) > 0 || o.legacyFiles(repo)
+	if !running && run == "" && !legacy {
 		return fmt.Errorf("%s is not running; start it with `neptuno up %s`", repo, repo)
+	}
+	if ok, err := o.writeProcfile(repo); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%s has no Procfile processes to restart", repo)
+	}
+	entries, err := procfile.ParseFile(o.generatedProcfile(repo))
+	if err != nil {
+		return err
+	}
+	if process != "" {
+		i := slices.IndexFunc(entries, func(e procfile.Entry) bool { return e.Name == process })
+		if i < 0 {
+			var names []string
+			for _, e := range entries {
+				names = append(names, e.Name)
+			}
+			return fmt.Errorf("%s has no %q process; its Procfile has %s", repo, process, strings.Join(names, ", "))
+		}
 	}
 
 	var before map[string]processState
-	if n > 1 || !running {
-		// openWindow says why it replaces them.
+	if !running || run == "" || legacy {
+		// Its window was closed, or an older neptuno's overmind runs it:
+		// start everything again.
 		if process != "" {
 			fmt.Fprintf(o.Log, "Restarting all of %s's processes, not only %s\n", repo, process)
 			process = ""
-		}
-		if ok, err := o.writeProcfile(repo); err != nil {
-			return err
-		} else if !ok {
-			return fmt.Errorf("%s has no Procfile processes to restart", repo)
 		}
 		if err := o.openWindow(repo, true); err != nil {
 			return err
 		}
 	} else {
-		if err := o.reopenClosedWindows(repo, process); err != nil {
-			return err
-		}
-		o.sweep(repo, o.currentRun(repo))
-		before = o.processStates(repo)
-		args := []string{"restart", "-s", sock}
 		if process != "" {
-			args = append(args, process)
+			entries = slices.DeleteFunc(entries, func(e procfile.Entry) bool { return e.Name != process })
 		}
+		o.sweep(repo, run)
+		before = o.processStates(repo)
 		fmt.Fprintf(o.Log, "Restarting %s\n", restartLabel(repo, process))
-		if err := o.Runner.Run(p.Root, "overmind", args...); err != nil {
+		if err := sup.Restart(repo, run, entries); err != nil {
 			return err
 		}
 	}
@@ -96,91 +106,35 @@ func restartLabel(repo, process string) string {
 	return repo + ":" + process
 }
 
-// warnStray says why Restart or Up replaces a repo's overmind daemons.
-func (o *Orchestrator) warnStray(repo string, n int, answering bool) {
-	if n > 1 {
-		fmt.Fprintf(o.Log, "%s has %d overmind daemons, probably from starting it twice; replacing them with one\n", repo, n)
-	} else {
-		fmt.Fprintf(o.Log, "overmind for %s is running but does not answer on its socket; replacing it\n", repo)
-	}
-}
-
-// stopStray stops the repo's overmind daemons that `overmind quit` on its
-// socket did not reach, and waits for them to exit, so the next overmind
-// doesn't start its processes while theirs still hold the ports.
-func (o *Orchestrator) stopStray(repo string, daemons []hostOvermind, quitAnswered bool) {
-	n := countFor(daemons, repo)
-	if n == 0 || n == 1 && quitAnswered {
-		return
-	}
-	o.stopHostOverminds(repo, daemons)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		alive := o.aliveOverminds(repo, daemons)
-		if len(alive) == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			for _, pid := range alive {
-				fmt.Fprintf(o.Log, "overmind for %s (pid %d) did not stop; killing it\n", repo, pid)
-				_ = o.Runner.Check(o.Project.Root, "kill", "-KILL", strconv.Itoa(pid))
-			}
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// aliveOverminds lists the pids of the repo's daemons that still run.
-func (o *Orchestrator) aliveOverminds(repo string, daemons []hostOvermind) []int {
-	var alive []int
-	for _, d := range daemons {
-		if d.Repo == repo && o.Runner.Check(o.Project.Root, "kill", "-0", strconv.Itoa(d.PID)) {
-			alive = append(alive, d.PID)
-		}
-	}
-	return alive
-}
-
-// processState is one process in `overmind status`.
+// processState is one of a repo's processes, as Restart waits on it.
 type processState struct {
 	PID    int
 	Status string
 }
 
-// processStates reads the repo's overmind status, by process name. It is
-// empty when overmind does not answer.
+// processStates reads the repo's processes, by name. It is empty when the
+// repo has no window.
 func (o *Orchestrator) processStates(repo string) map[string]processState {
-	out, err := o.Runner.Output(o.Project.Root, "overmind", "status", "-s", socket(repo))
-	if err != nil {
+	list, ok := o.supervisor().Processes(repo)
+	if !ok {
 		return nil
 	}
-	return parseProcessStates(out)
-}
-
-// parseProcessStates reads `overmind status`, a PROCESS PID STATUS table.
-func parseProcessStates(out string) map[string]processState {
 	states := map[string]processState{}
-	for i, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if i == 0 && len(f) > 0 && f[0] == "PROCESS" || len(f) < 3 {
-			continue
-		}
-		pid, _ := strconv.Atoi(f[1])
-		states[f[0]] = processState{PID: pid, Status: f[len(f)-1]}
+	for _, p := range list {
+		states[p.Name] = processState{PID: p.PID, Status: p.Status}
 	}
 	return states
 }
 
 // waitUp waits for the restarted processes to run again, then for the
 // repo's app to answer its health check. before holds the processes as
-// they were before the restart, or is nil after a fresh overmind start.
+// they were before the restart, or is nil after a fresh start.
 func (o *Orchestrator) waitUp(repo, process string, before map[string]processState, wait time.Duration) error {
 	start := time.Now()
 	deadline := start.Add(wait)
 
-	// The processes being restarted that were running: overmind stops each
-	// one and starts it again with a new pid. One that had already exited
+	// The processes being restarted that were running: each one stops and
+	// starts again with a new pid. One that had already exited
 	// is not waited for; the health check tells whether the app is up.
 	targets := map[string]int{}
 	if before == nil {
@@ -189,7 +143,7 @@ func (o *Orchestrator) waitUp(repo, process string, before map[string]processSta
 		}
 	} else {
 		for name, st := range before {
-			if (process == "" || name == process) && st.PID > 0 && st.Status == "running" {
+			if (process == "" || name == process) && st.PID > 0 && st.Status == ProcRunning {
 				targets[name] = st.PID
 			}
 		}
@@ -202,7 +156,7 @@ func (o *Orchestrator) waitUp(repo, process string, before map[string]processSta
 				delete(targets, name)
 				continue
 			}
-			if st.PID > 0 && st.PID != old && st.Status == "running" {
+			if st.PID > 0 && st.PID != old && st.Status == ProcRunning {
 				delete(targets, name)
 			}
 		}
@@ -253,12 +207,11 @@ func (o *Orchestrator) waitUp(repo, process string, before map[string]processSta
 	}
 }
 
-// deadProcesses lists the repo's processes overmind reports dead, of those
-// restarted.
+// deadProcesses lists the restarted processes that exited again.
 func (o *Orchestrator) deadProcesses(repo, process string) []string {
 	var dead []string
 	for name, st := range o.processStates(repo) {
-		if st.Status == "dead" && (process == "" || name == process) {
+		if st.Status != ProcRunning && (process == "" || name == process) {
 			dead = append(dead, name)
 		}
 	}
