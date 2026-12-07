@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,6 +42,9 @@ func TestWrapContainer(t *testing.T) {
 // folder standing in for the container's /dev/shm, and checks that it
 // records its PID and start time under its run before the command runs.
 func TestContainerScriptRecordsItself(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("neptuno_start reads /proc, as in the container")
+	}
 	dir := t.TempDir()
 	script := strings.ReplaceAll(ContainerScript("api", `cat "$REC"`, false), "/dev/shm/", dir+"/")
 	cmd := exec.Command("sh", "-c", script)

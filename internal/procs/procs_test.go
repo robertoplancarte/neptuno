@@ -285,6 +285,9 @@ func TestProbeFindsPortHolder(t *testing.T) {
 // has exited, but whose parent has not reaped it, counts as stopped, as in
 // a container whose PID 1 doesn't reap.
 func TestAliveIgnoresZombies(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("neptuno_alive reads /proc, as in the container")
+	}
 	cmd := exec.Command("sh", "-c", "read _")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := cmd.StdinPipe()

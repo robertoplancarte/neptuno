@@ -21,12 +21,13 @@ options:
     default: true
     services: [mailpit]
     after_generate: |-
-      sed -i -e 's|default_url_options = { host: "localhost", port: 3000 }|default_url_options = { host: "{{.Name}}.localhost" }|' -e '/config.action_mailer.default_url_options/a\
+      sed -i.bak -e 's|default_url_options = { host: "localhost", port: 3000 }|default_url_options = { host: "{{.Name}}.localhost" }|' -e '/config.action_mailer.default_url_options/a\
       \
         # Deliver over SMTP to Mailpit, which keeps every mail and shows it at\
         # http://mailpit.localhost. Compose gives the repo SMTP_HOST and SMTP_PORT.\
         config.action_mailer.delivery_method = :smtp\
         config.action_mailer.smtp_settings = { address: ENV.fetch("SMTP_HOST", "localhost"), port: ENV.fetch("SMTP_PORT", "1025").to_i }' config/environments/development.rb &&
+      rm -f config/environments/development.rb.bak &&
       grep -q "delivery_method = :smtp" config/environments/development.rb
   tailwind:
     description: Tailwind CSS, rebuilt by a css process
@@ -47,7 +48,8 @@ options:
     after_generate: |-
       bundle add aws-sdk-s3 --require=false &&
       printf '%s\n' '' 'seaweedfs:' '  service: S3' '  endpoint: <%= ENV["AWS_ENDPOINT"] %>' '  access_key_id: <%= ENV["AWS_ACCESS_KEY_ID"] %>' '  secret_access_key: <%= ENV["AWS_SECRET_ACCESS_KEY"] %>' '  region: us-east-1' '  bucket: <%= ENV["S3_BUCKET"] %>' '  force_path_style: true' >> config/storage.yml &&
-      sed -i 's/config.active_storage.service = :local/config.active_storage.service = :seaweedfs/' config/environments/development.rb
+      sed -i.bak 's/config.active_storage.service = :local/config.active_storage.service = :seaweedfs/' config/environments/development.rb &&
+      rm -f config/environments/development.rb.bak
   playwright:
     description: System tests drive the project's shared Playwright browsers (capybara-playwright-driver)
     services: [playwright]
