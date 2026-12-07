@@ -12,8 +12,8 @@ import (
 
 // WatchRexProcTabs makes the processes' minimized layers in each repo's
 // Rex window work like tabs: when one is opened, it minimizes the others
-// of that window that were open. Rex sends an event whenever the view
-// changes, so it reads the session's view again on each, coalescing
+// of that window that were open. Rex sends a session_view_changed event
+// whenever a layer is opened or minimized, so it reads the session's view again on each, coalescing
 // bursts. It runs until ctx is done, starting `rex events` again if it
 // ends, and does nothing outside Rex.
 func (o *Orchestrator) WatchRexProcTabs(ctx context.Context) {
@@ -52,6 +52,11 @@ func (o *Orchestrator) WatchRexProcTabs(ctx context.Context) {
 				sc := bufio.NewScanner(stdout)
 				sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 				for sc.Scan() {
+					// Only view changes matter, not the clients that
+					// connect, such as this watcher's own rex api calls.
+					if !strings.Contains(sc.Text(), "session_view_changed") {
+						continue
+					}
 					select {
 					case events <- struct{}{}:
 					default:
