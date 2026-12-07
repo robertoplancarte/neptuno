@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,18 +63,88 @@ func TestRexStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := o.Project.Root
+	want := []string{
+		"rex new neptuno-acme -c " + root + " --window neptuno -- sh -c /bin/neptuno dashboard",
+		"rex window new api -s neptuno-acme -c " + o.Project.Path("repos", "api") + " --focus=false",
+		"rex block rename -s neptuno-acme -w api api",
+		"rex api call -s neptuno-acme session.new_layer ",
+		`rex api call -s neptuno-acme session.set_layer_state {"layer_id":"layer:1","state":"minimized"}`,
+	}
+	if len(f.cmds) != len(want) {
+		t.Fatalf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(f.cmds[i], w) || !strings.HasSuffix(w, " ") && f.cmds[i] != w {
+			t.Errorf("command %d = %s\nwant %s", i, f.cmds[i], w)
+		}
+	}
+
+	var params struct {
+		Window string    `json:"window_id"`
+		Bounds []float64 `json:"bounds"`
+		Focus  bool      `json:"focus"`
+		Layout any       `json:"layout"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(f.cmds[3], want[3])), &params); err != nil {
+		t.Fatal(err)
+	}
+	if params.Window != "window:api" || params.Focus || len(params.Bounds) != 4 {
+		t.Errorf("params = %+v", params)
+	}
+	proc := func(name, command string) map[string]any {
+		var args []any
+		for _, a := range []string{"/bin/neptuno", "proc-run", "--root", root, "--repo", "api", "--name", name, "--run", "r1", "--", command} {
+			args = append(args, a)
+		}
+		return map[string]any{"block": map[string]any{
+			"flavor":  "com.superlogical.terminal.shell",
+			"label":   "api/" + name,
+			"options": map[string]any{"command": args, "cwd": root},
+		}}
+	}
+	layout := map[string]any{"split": map[string]any{
+		"direction": "horizontal", "ratio": 0.5, "before": proc("web", "bin/web"),
+		"after": map[string]any{"split": map[string]any{
+			"direction": "vertical", "ratio": 0.5, "before": proc("worker", "bin/worker"), "after": proc("css", "bin/css"),
+		}},
+	}}
+	if !reflect.DeepEqual(params.Layout, layout) {
+		got, _ := json.MarshalIndent(params.Layout, "", "  ")
+		t.Errorf("layout:\n%s", got)
+	}
+}
+
+func TestRexStartWithoutLayers(t *testing.T) {
+	o, f := rexSetup(t)
+	f.rexFails = map[string]bool{"session.new_layer": true}
+	var log strings.Builder
+	o.Log = &log
+	entries := []procfile.Entry{{Name: "web", Command: "bin/web"}, {Name: "css", Command: "bin/css"}}
+	if err := o.supervisor().Start("api", "r1", entries); err != nil {
+		t.Fatal(err)
+	}
+	root := o.Project.Root
 	proc := func(name, command string) string {
 		return "-- /bin/neptuno proc-run --root " + root + " --repo api --name " + name + " --run r1 -- " + command
 	}
+	got := f.cmds[len(f.cmds)-2:]
 	want := []string{
-		"rex new neptuno-acme -c " + root + " --window neptuno -- sh -c /bin/neptuno dashboard",
-		"rex window new api -s neptuno-acme -c " + root + " --focus=false " + proc("web", "bin/web"),
-		"rex block rename -s neptuno-acme -w api api/web",
-		"rex split -s neptuno-acme -w api --split right --focus=false --label api/worker -c " + root + " " + proc("worker", "bin/worker"),
-		"rex split -s neptuno-acme -w api --split below --focus=false --label api/css -c " + root + " " + proc("css", "bin/css"),
+		"rex split -s neptuno-acme -w api --split right --focus=false --label api/web -c " + root + " " + proc("web", "bin/web"),
+		"rex split -s neptuno-acme -b api/web --split below --focus=false --label api/css -c " + root + " " + proc("css", "bin/css"),
 	}
-	if !reflect.DeepEqual(f.cmds, want) {
-		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.Contains(log.String(), "did not start api's processes minimized") {
+		t.Errorf("log: %s", log.String())
+	}
+}
+
+func TestRexProcLayoutOne(t *testing.T) {
+	o, _ := rexSetup(t)
+	l := rexSupervisor{rexMux{o}}.procLayout("api", "r1", []procfile.Entry{{Name: "web", Command: "bin/web"}})
+	if b, ok := l["block"].(map[string]any); !ok || b["label"] != "api/web" {
+		t.Errorf("layout = %v", l)
 	}
 }
 
@@ -219,5 +290,25 @@ func TestRunProc(t *testing.T) {
 	}
 	if list, ok := sup.Processes("api"); ok {
 		t.Errorf("after stop: %+v", list)
+	}
+}
+
+func TestRexRestartAddsToLayer(t *testing.T) {
+	o, f := rexSetup(t)
+	root := o.Project.Root
+	if err := os.MkdirAll(procDir(root, "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProcState(ProcRunOptions{Root: root, Repo: "api", Name: "web"}, ProcState{Name: "web", Wrapper: os.Getpid(), Status: ProcExited}); err != nil {
+		t.Fatal(err)
+	}
+	entries := []procfile.Entry{{Name: "web", Command: "bin/web"}, {Name: "css", Command: "bin/css"}}
+	if err := o.supervisor().Restart("api", "r2", entries); err != nil {
+		t.Fatal(err)
+	}
+	want := "rex split -s neptuno-acme -b api/web --split below --focus=false --label api/css -c " + root +
+		" -- /bin/neptuno proc-run --root " + root + " --repo api --name css --run r2 -- bin/css"
+	if len(f.cmds) == 0 || f.cmds[len(f.cmds)-1] != want {
+		t.Errorf("commands:\n%s\nwant last:\n%s", strings.Join(f.cmds, "\n"), want)
 	}
 }

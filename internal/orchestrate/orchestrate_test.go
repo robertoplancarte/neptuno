@@ -29,6 +29,8 @@ type fakeRunner struct {
 	containers map[string][]string
 	// overmindWindows is what list-windows prints for overmind's session.
 	overmindWindows string
+	// rexFails holds the rex API methods that fail.
+	rexFails map[string]bool
 	// missing holds programs LookPath does not find.
 	missing map[string]bool
 	// execs records docker compose exec commands, without their script.
@@ -118,6 +120,20 @@ func (f *fakeRunner) Check(dir, name string, args ...string) bool {
 }
 
 func (f *fakeRunner) Output(dir, name string, args ...string) (string, error) {
+	if name == "rex" && (args[0] == "api" || args[0] == "window" && args[1] == "new") {
+		if args[0] == "api" && f.rexFails[args[4]] {
+			f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
+			return "", errors.New("rex failed")
+		}
+		_ = f.Run(dir, name, args...)
+		if args[0] == "window" {
+			return "window:" + args[2] + "\n", nil
+		}
+		if args[4] == "session.new_layer" {
+			return `{"layer_id":"layer:1","block_ids":["block:1"],"revision":3}` + "\n", nil
+		}
+		return `{"revision":4}`, nil
+	}
 	if name == "overmind" && args[0] == "start" {
 		f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
 		for i, a := range args {
