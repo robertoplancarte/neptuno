@@ -137,9 +137,10 @@ func (r rexMux) Focus(window string) (*exec.Cmd, error) {
 func (r rexMux) Supervisor() Supervisor { return rexSupervisor{r} }
 
 // rexSupervisor runs each repo's processes in a Rex window named after
-// the repo. The window shows a shell in the repo's directory, and the
-// processes run in blocks of one floating layer that starts minimized, so
-// they keep out of the way until opened from Rex. Rex keeps at least one
+// the repo. The window shows a shell in the repo's directory, and each
+// process runs in its own floating layer of the window that starts
+// minimized, so the processes keep out of the way until opened from Rex,
+// one at a time like tabs (see WatchRexProcTabs). Rex keeps at least one
 // block of a window visible, which is what the shell is for. Each process
 // runs through `neptuno proc-run`, which runs it, leaves a shell when it
 // exits, runs it again when asked, and records its state for Processes.
@@ -160,8 +161,8 @@ func (s rexSupervisor) procCommand(repo, run string, e procfile.Entry) []string 
 	return append([]string{"--"}, s.procArgs(repo, run, e)...)
 }
 
-// procLayerBounds places the processes' floating layer, as fractions of
-// the window, for when it is opened.
+// procLayerBounds places a process's floating layer, as fractions of the
+// window, for when it is opened: over nearly all of the shell.
 var procLayerBounds = []float64{0.05, 0.05, 0.9, 0.9}
 
 func (s rexSupervisor) Start(repo, run string, entries []procfile.Entry) error {
@@ -177,29 +178,44 @@ func (s rexSupervisor) Start(repo, run string, entries []procfile.Entry) error {
 	if err != nil {
 		return err
 	}
-	window := strings.TrimSpace(out)
 	if err := r.run("block", "rename", "-s", r.session(), "-w", repo, repo); err != nil {
 		return err
 	}
-	if err := s.minimizedLayer(window, repo, run, entries); err != nil {
-		fmt.Fprintf(o.Log, "Rex did not start %s's processes minimized (%v); starting them beside its shell\n", repo, err)
-		return s.split(repo, run, "", entries)
+	return s.addProcs(strings.TrimSpace(out), repo, run, entries)
+}
+
+// addProcs starts each entry in a minimized layer of its own in the
+// repo's window. If Rex can't make one, the rest go in blocks beside the
+// shell instead.
+func (s rexSupervisor) addProcs(window, repo, run string, entries []procfile.Entry) error {
+	for i, e := range entries {
+		if err := s.minimizedLayer(window, repo, run, e); err != nil {
+			fmt.Fprintf(s.r.o.Log, "Rex did not start %s's processes minimized (%v); starting them beside its shell\n", repo, err)
+			return s.split(repo, run, entries[i:])
+		}
 	}
 	return nil
 }
 
-// minimizedLayer starts the entries in one floating layer of the window,
-// laid out by procLayout, and minimizes it.
-func (s rexSupervisor) minimizedLayer(window, repo, run string, entries []procfile.Entry) error {
+// minimizedLayer starts the entry in a new floating layer of the window
+// and minimizes it.
+func (s rexSupervisor) minimizedLayer(window, repo, run string, e procfile.Entry) error {
 	o, r := s.r.o, s.r
 	if !strings.HasPrefix(window, "window:") {
-		return fmt.Errorf("rex window new printed %q, not a window ID", window)
+		return fmt.Errorf("no window ID for %s, but %q", repo, window)
 	}
 	params, err := json.Marshal(map[string]any{
 		"window_id": window,
 		"bounds":    procLayerBounds,
 		"focus":     false,
-		"layout":    s.procLayout(repo, run, entries),
+		"layout": map[string]any{"block": map[string]any{
+			"flavor": "com.superlogical.terminal.shell",
+			"label":  blockLabel(repo, e.Name),
+			"options": map[string]any{
+				"command": s.procArgs(repo, run, e),
+				"cwd":     o.Project.Root,
+			},
+		}},
 	})
 	if err != nil {
 		return err
@@ -214,61 +230,44 @@ func (s rexSupervisor) minimizedLayer(window, repo, run string, entries []procfi
 	if err := json.Unmarshal([]byte(out), &layer); err != nil || layer.LayerID == "" {
 		return fmt.Errorf("session.new_layer printed %q, not a layer ID", strings.TrimSpace(out))
 	}
-	state, _ := json.Marshal(map[string]any{"layer_id": layer.LayerID, "state": "minimized"})
-	if err := r.run("api", "call", "-s", r.session(), "session.set_layer_state", string(state)); err != nil {
-		fmt.Fprintf(o.Log, "Rex did not minimize %s's processes: %v\n", repo, err)
+	if err := r.setLayerState(layer.LayerID, "minimized"); err != nil {
+		fmt.Fprintf(o.Log, "Rex did not minimize %s: %v\n", blockLabel(repo, e.Name), err)
 	}
 	return nil
 }
 
-// procLayout lays the entries out as Rex's split layout: the first on the
-// left and the rest stacked evenly on the right.
-func (s rexSupervisor) procLayout(repo, run string, entries []procfile.Entry) map[string]any {
-	block := func(e procfile.Entry) map[string]any {
-		return map[string]any{"block": map[string]any{
-			"flavor": "com.superlogical.terminal.shell",
-			"label":  blockLabel(repo, e.Name),
-			"options": map[string]any{
-				"command": s.procArgs(repo, run, e),
-				"cwd":     s.r.o.Project.Root,
-			},
-		}}
-	}
-	var stack func(rest []procfile.Entry) map[string]any
-	stack = func(rest []procfile.Entry) map[string]any {
-		if len(rest) == 1 {
-			return block(rest[0])
-		}
-		return map[string]any{"split": map[string]any{
-			"direction": "vertical", "ratio": 1 / float64(len(rest)),
-			"before": block(rest[0]), "after": stack(rest[1:]),
-		}}
-	}
-	if len(entries) == 1 {
-		return block(entries[0])
-	}
-	return map[string]any{"split": map[string]any{
-		"direction": "horizontal", "ratio": 0.5,
-		"before": block(entries[0]), "after": stack(entries[1:]),
-	}}
+func (r rexMux) setLayerState(layer, state string) error {
+	params, _ := json.Marshal(map[string]any{"layer_id": layer, "state": state})
+	return r.run("api", "call", "-s", r.session(), "session.set_layer_state", string(params))
 }
 
-// split adds a block for each entry, each below the last, after the block
-// labelled after, which puts them in that block's layer, or with no after
-// in the repo's window, the first beside its shell.
-func (s rexSupervisor) split(repo, run, after string, entries []procfile.Entry) error {
+// windowID is the ID of the session's window labelled name, or "".
+func (r rexMux) windowID(name string) string {
+	out, err := r.o.Runner.Output(r.o.Project.Root, "rex", "window", "inspect", "-s", r.session(), name, "--json")
+	if err != nil {
+		return ""
+	}
+	var w struct {
+		WindowID string `json:"window_id"`
+	}
+	_ = json.Unmarshal([]byte(out), &w)
+	return w.WindowID
+}
+
+// split adds a block to the repo's window for each entry, side by side
+// with its shell for the first, then each below the last.
+func (s rexSupervisor) split(repo, run string, entries []procfile.Entry) error {
 	r := s.r
-	for _, e := range entries {
-		target, dir := []string{"-b", after}, "below"
-		if after == "" {
-			target, dir = []string{"-w", repo}, "right"
+	for i, e := range entries {
+		target, dir := []string{"-w", repo}, "right"
+		if i > 0 {
+			target, dir = []string{"-b", blockLabel(repo, entries[i-1].Name)}, "below"
 		}
 		args := append(append([]string{"split", "-s", r.session()}, target...), "--split", dir, "--focus=false",
 			"--label", blockLabel(repo, e.Name), "-c", r.o.Project.Root)
 		if err := r.run(append(args, s.procCommand(repo, run, e)...)...); err != nil {
 			return err
 		}
-		after = blockLabel(repo, e.Name)
 	}
 	return nil
 }
@@ -297,10 +296,6 @@ func (s rexSupervisor) Restart(repo, run string, entries []procfile.Entry) error
 	}
 	var missing []procfile.Entry
 	var asked []ProcState
-	var last string
-	for name := range live {
-		last = blockLabel(repo, name)
-	}
 	for _, e := range entries {
 		st, ok := live[e.Name]
 		if !ok {
@@ -312,14 +307,15 @@ func (s rexSupervisor) Restart(repo, run string, entries []procfile.Entry) error
 		}
 		stopProcGroup(st)
 		asked = append(asked, st)
-		last = blockLabel(repo, e.Name)
 	}
 	waitProcsMoved(asked, s.r.o)
 	if len(missing) > 0 && !s.r.HasWindow(repo) {
 		return s.Start(repo, run, missing)
 	}
-	// New processes join a running one's block, in its minimized layer.
-	return s.split(repo, run, last, missing)
+	if len(missing) == 0 {
+		return nil
+	}
+	return s.addProcs(s.r.windowID(repo), repo, run, missing)
 }
 
 func (s rexSupervisor) Stop(repo string) error {

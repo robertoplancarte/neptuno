@@ -120,6 +120,9 @@ func (f *fakeRunner) Check(dir, name string, args ...string) bool {
 }
 
 func (f *fakeRunner) Output(dir, name string, args ...string) (string, error) {
+	if name == "rex" && args[0] == "window" && args[1] == "inspect" {
+		return `{"window_id":"window:` + args[4] + `","label":"` + args[4] + `"}`, nil
+	}
 	if name == "rex" && (args[0] == "api" || args[0] == "window" && args[1] == "new") {
 		if args[0] == "api" && f.rexFails[args[4]] {
 			f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
