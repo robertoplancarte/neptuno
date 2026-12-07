@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,12 +176,12 @@ func (m *dashboard) layoutView() string {
 
 	boxes := []string{
 		box("Project", projectLines, leftW, projectH, false),
-		box(fmt.Sprintf("Repos %d", len(repos)), m.repoLines(repos, heights[0]-2, leftW-2), leftW, heights[0], focus == sectionRepos),
-		box(fmt.Sprintf("Services %d", len(svcs)), m.listLines(svcs, heights[1]-2, leftW-2), leftW, heights[1], focus == sectionServices),
-		box(fmt.Sprintf("Volumes %d", len(m.volumes)), m.volumeLines(heights[2]-2, leftW-2), leftW, heights[2], focus == sectionVolumes),
+		box(fmt.Sprintf("Repos %d", len(repos))+m.searchTitle(sectionRepos), m.repoLines(repos, heights[0]-2, leftW-2), leftW, heights[0], focus == sectionRepos),
+		box(fmt.Sprintf("Services %d", len(svcs))+m.searchTitle(sectionServices), m.listLines(svcs, heights[1]-2, leftW-2), leftW, heights[1], focus == sectionServices),
+		box(fmt.Sprintf("Volumes %d", len(m.volumes))+m.searchTitle(sectionVolumes), m.volumeLines(heights[2]-2, leftW-2), leftW, heights[2], focus == sectionVolumes),
 	}
 	if len(counts) > sectionTraces {
-		boxes = append(boxes, box(fmt.Sprintf("Traces %d", len(m.traces)), m.traceLines(heights[sectionTraces]-2, leftW-2), leftW, heights[sectionTraces], focus == sectionTraces))
+		boxes = append(boxes, box(fmt.Sprintf("Traces %d", len(m.traces))+m.searchTitle(sectionTraces), m.traceLines(heights[sectionTraces]-2, leftW-2), leftW, heights[sectionTraces], focus == sectionTraces))
 	}
 	left := lipgloss.JoinVertical(lipgloss.Left, boxes...)
 	title := m.tabTitle()
@@ -405,7 +406,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 
 func (m *dashboard) keyBar(width int) string {
 	keys := [][2]string{{"enter", "open"}, {"u", "up"}, {"s", "stop"}, {"r", "restart"}, {"b", "rebuild"}, {"e", "env"},
-		{"c", "claude"}, {"m", "mcp"}, {"n", "add repo"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
+		{"c", "claude"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
 	if m.tab == tabActions {
 		keys[0] = [2]string{"enter", "choose action"}
 	} else if m.onAddRepo {
@@ -435,6 +436,14 @@ func (m *dashboard) keyBar(width int) string {
 	if m.actionsFocus {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "run it"}, {"esc", "back"}, {"other keys", "work as usual"}}
 	}
+	if m.searchActive() && m.envs == nil && m.menu == nil && !m.actionsFocus && m.confirm == "" {
+		// n and N move between matches now, so n doesn't add a repo.
+		keys = slices.DeleteFunc(keys, func(k [2]string) bool { return k[0] == "n" })
+		keys = append([][2]string{{"n N", "next / prev match"}, {"esc", "end search"}}, keys...)
+	}
+	if m.search != nil && m.search.typing {
+		keys = [][2]string{{"enter", "confirm"}, {"esc", "cancel"}}
+	}
 	if m.form != nil {
 		keys = [][2]string{{"↑↓", "field"}, {"← →", "stack"}, {"space", "toggle"}, {"enter", "next / add"}, {"esc", "cancel"}}
 		if m.form.added != "" {
@@ -446,6 +455,9 @@ func (m *dashboard) keyBar(width int) string {
 		parts = append(parts, keyStyle.Render(k[0])+" "+k[1])
 	}
 	bar := strings.Join(parts, labelStyle.Render(" | "))
+	if p := m.searchPrompt(); p != "" {
+		bar = p + labelStyle.Render("  ·  ") + bar
+	}
 	if m.message != "" {
 		bar = m.message + labelStyle.Render("  ·  ") + bar
 	}

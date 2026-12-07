@@ -49,6 +49,8 @@ func key(m *dashboard, keys ...string) tea.Cmd {
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		case "esc":
 			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		case "backspace":
+			msg = tea.KeyMsg{Type: tea.KeyBackspace}
 		case " ":
 			msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
 		default:

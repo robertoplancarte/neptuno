@@ -139,6 +139,8 @@ type dashboard struct {
 	// spinning is true while a spinner tick is on its way, which keeps the
 	// busy rows' spinners turning between refreshes.
 	spinning bool
+	// search is the vim-style search in a left-hand list, or nil.
+	search *listSearch
 }
 
 // envChooser picks the configuration a repo runs with.
@@ -178,7 +180,8 @@ func RunDashboard(opts DashboardOptions) error {
 // RenderStatus is the dashboard's table as plain text, for `neptuno status`.
 func RenderStatus(rows []orchestrate.ServiceStatus) string {
 	d := newDashboard(DashboardOptions{})
-	d.rows, d.loaded, d.cursor = rows, true, -1
+	d.rows, d.loaded, d.cursor = append([]orchestrate.ServiceStatus(nil), rows...), true, -1
+	sortRows(d.rows)
 	return d.table()
 }
 
@@ -234,6 +237,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusMsg:
 		first := !m.loaded
 		m.rows, m.loaded, m.loading, m.updated = msg, true, false, m.now()
+		sortRows(m.rows)
 		m.clampCursor()
 		// A new project opens on its empty Repos list, which says how to
 		// add one; the list stops being a stop once it has repos.
@@ -281,6 +285,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case volumesMsg:
 		_, wasOn := m.currentVolume()
 		m.volumes, m.volumesErr = msg.list, msg.err
+		sortVolumes(m.volumes)
 		m.clampCursor()
 		if _, on := m.currentVolume(); on && !wasOn {
 			return m, m.fetchPanel()
@@ -311,6 +316,10 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.formKey(msg)
 		} else {
 			model, cmd = m.key(msg.String())
+		}
+		// A search belongs to its list: moving to another one drops it.
+		if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
+			m.search = nil
 		}
 		if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd {
 			m.scroll = 0
@@ -354,6 +363,10 @@ func (m *dashboard) targets() []string {
 
 func (m *dashboard) key(key string) (tea.Model, tea.Cmd) {
 	m.message = ""
+	if m.search != nil && m.search.typing {
+		m.searchKey(key)
+		return m, nil
+	}
 	if m.envs != nil {
 		return m, m.envKey(key)
 	}
@@ -372,6 +385,21 @@ func (m *dashboard) key(key string) (tea.Model, tea.Cmd) {
 
 // dispatch does what key does on the item under the cursor.
 func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
+	switch {
+	case key == "/":
+		m.confirm = ""
+		m.startSearch()
+		return m, nil
+	case m.searchActive() && (key == "n" || key == "N"):
+		// While a search is on, n and N move between its matches, as in
+		// vim; esc ends it, and n adds a repo again.
+		m.confirm = ""
+		m.nextMatch(map[string]int{"n": 1, "N": -1}[key])
+		return m, nil
+	case m.searchActive() && key == "esc" && m.confirm == "":
+		m.search = nil
+		return m, nil
+	}
 	if v, onVolume := m.currentVolume(); onVolume {
 		if cmd, handled := m.volumeKey(v, key); handled {
 			return m, cmd
@@ -659,7 +687,10 @@ func (m *dashboard) compactView() string {
 	if m.message != "" {
 		b.WriteString("\n" + m.message + "\n")
 	}
-	help := "↑↓ move · ←→ list · space select · enter open window · u up · s stop · r restart · b rebuild · e env · c claude · n add repo · f refresh · q quit"
+	if p := m.searchPrompt(); p != "" {
+		b.WriteString("\n" + p + "\n")
+	}
+	help := "↑↓ move · ←→ list · / search · space select · enter open window · u up · s stop · r restart · b rebuild · e env · c claude · n add repo · f refresh · q quit"
 	if m.envs != nil {
 		help = "↑↓ move · enter switch · esc cancel"
 	}
@@ -674,6 +705,12 @@ func (m *dashboard) compactView() string {
 	}
 	if _, ok := m.currentTrace(); ok {
 		help = "↑↓ move · ←→ list · enter open in Trace Viewer · y copy link · q quit"
+	}
+	if m.searchActive() {
+		help = "n next match · N previous match · esc end search · " + help
+	}
+	if m.search != nil && m.search.typing {
+		help = "type to search · enter confirm · esc cancel"
 	}
 	b.WriteString("\n" + helpStyle.Render(help) + "\n")
 	if m.width > 0 {
