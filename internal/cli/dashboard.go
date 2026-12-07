@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"time"
 
 	"errors"
@@ -88,10 +87,6 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 	prober := mcp.NewProber(mcpProbeAge, 800*time.Millisecond)
 	live := newLiveOrchestrator(o)
 	live.base.MCPProber = prober
-	// In Rex, the dashboard keeps one process of each repo open at a time.
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go o.WatchRexProcTabs(ctx)
 	return tui.RunDashboard(tui.DashboardOptions{
 		Project:       o.Project.Name,
 		Root:          o.Project.Root,
