@@ -38,7 +38,7 @@ services:
     working_dir: /app
     volumes: ["./repos/api:/app"]
     env_file: .neptuno/env/api.env
-    command: sleep infinity    # overmind execs the real processes
+    command: sleep infinity    # neptuno execs the real processes
     depends_on: [postgres, s3]
 
 # volumes are declared below

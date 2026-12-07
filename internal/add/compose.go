@@ -33,7 +33,7 @@ func (s serviceSpec) lines(indent string) []string {
 		in2 + "working_dir: /app",
 		fmt.Sprintf(`%svolumes: [%s]`, in2, quoteList(append([]string{"./repos/" + s.Name + ":/app"}, s.Volumes...))),
 		in2 + "env_file: .neptuno/env/" + s.Name + ".env",
-		in2 + "command: sleep infinity    # overmind execs the real processes",
+		in2 + "command: sleep infinity    # neptuno execs the real processes",
 	}
 	if len(s.DependsOn) > 0 {
 		out = append(out, in2+"depends_on: ["+strings.Join(s.DependsOn, ", ")+"]")

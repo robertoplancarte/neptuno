@@ -131,7 +131,7 @@ func newStatusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Print every repo and service with its state and git commit",
-		Long: "Prints what the dashboard shows, once: each repo's state, overmind\n" +
+		Long: "Prints what the dashboard shows, once: each repo's state,\n" +
 			"processes, branch, commit and commit date, and each service's container\n" +
 			"state and ports. Run `neptuno` with no arguments for the interactive dashboard.",
 		Args: cobra.NoArgs,

@@ -1,5 +1,5 @@
 // Command neptuno runs a multi-repo development environment on top of
-// docker compose, overmind and tmux.
+// docker compose and tmux.
 package main
 
 import (

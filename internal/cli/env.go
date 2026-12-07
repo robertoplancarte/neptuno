@@ -143,7 +143,7 @@ func newEnvShowCommand() *cobra.Command {
 	return cmd
 }
 
-// newHostExecCommand backs host-mode Procfiles: overmind runs it with the
+// newHostExecCommand backs host-mode Procfiles: neptuno runs it with the
 // project root as working directory, and it loads the repo's resolved env,
 // changes into repos/<repo> and replaces itself with the command.
 func newHostExecCommand() *cobra.Command {

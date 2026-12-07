@@ -94,7 +94,7 @@ func RecordExit(root, repo, process, output string) error {
 func (o *Orchestrator) exitWarnings(s ServiceStatus) []string {
 	var out []string
 	for _, proc := range s.Processes {
-		if proc.Status == "running" {
+		if proc.Status == ProcRunning {
 			continue
 		}
 		b, err := os.ReadFile(o.Project.Path(conflictFile(s.Name, proc.Name)))
@@ -169,107 +169,4 @@ func itoa(n int) string {
 		return ""
 	}
 	return strconv.Itoa(n)
-}
-
-// hostOvermind is an overmind daemon on the host.
-type hostOvermind struct {
-	PID  int
-	Repo string
-}
-
-// hostOverminds lists the overmind daemons neptuno started for this
-// project, found by their -d <root> and -w <project>-<repo> arguments.
-func (o *Orchestrator) hostOverminds() []hostOvermind {
-	out, err := o.Runner.Output(o.Project.Root, "ps", "-axo", "pid=,command=")
-	if err != nil {
-		return nil
-	}
-	return parseHostOverminds(out, o.Project.Root, o.Project.Name)
-}
-
-func parseHostOverminds(ps, root, name string) []hostOvermind {
-	var found []hostOvermind
-	for _, line := range strings.Split(ps, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 || filepath.Base(f[1]) != "overmind" || f[2] != "start" {
-			continue
-		}
-		if !strings.Contains(line+" ", " -d "+root+" ") {
-			continue
-		}
-		pid, err := strconv.Atoi(f[0])
-		if err != nil {
-			continue
-		}
-		for i := 3; i < len(f)-1; i++ {
-			if f[i] == "-w" && strings.HasPrefix(f[i+1], name+"-") {
-				found = append(found, hostOvermind{PID: pid, Repo: strings.TrimPrefix(f[i+1], name+"-")})
-				break
-			}
-		}
-	}
-	return found
-}
-
-// HostWarnings reports the project's overmind daemons that should not be
-// running: those for a repo that is no longer in the project, and extra
-// ones for a repo, such as from starting it twice. It only warns, since
-// they run on the host rather than in a disposable container.
-func (o *Orchestrator) HostWarnings() []string {
-	byRepo := map[string][]int{}
-	var order []string
-	for _, d := range o.hostOverminds() {
-		if _, seen := byRepo[d.Repo]; !seen {
-			order = append(order, d.Repo)
-		}
-		byRepo[d.Repo] = append(byRepo[d.Repo], d.PID)
-	}
-	var out []string
-	for _, repo := range order {
-		pids := byRepo[repo]
-		list := joinInts(pids)
-		switch {
-		case !o.Project.IsRepo(repo):
-			label := "pid"
-			if len(pids) > 1 {
-				label = "pids"
-			}
-			out = append(out, fmt.Sprintf("overmind for %s (%s %s) is still running, but %s is not a repo in this project; stop it with: neptuno down %s", repo, label, list, repo, repo))
-		case len(pids) > 1:
-			out = append(out, fmt.Sprintf("%s has %d overmind daemons (pids %s), probably from starting it twice; stop them with: neptuno down %s", repo, len(pids), list, repo))
-		}
-	}
-	return out
-}
-
-func joinInts(ns []int) string {
-	s := make([]string, len(ns))
-	for i, n := range ns {
-		s[i] = strconv.Itoa(n)
-	}
-	return strings.Join(s, ", ")
-}
-
-// stopHostOverminds stops the given overmind daemons with SIGTERM, which
-// overmind treats like quit: those still running for a repo after `overmind
-// quit`, such as one whose socket a second start replaced.
-func (o *Orchestrator) stopHostOverminds(repo string, daemons []hostOvermind) {
-	for _, d := range daemons {
-		if d.Repo != repo {
-			continue
-		}
-		fmt.Fprintf(o.Log, "Stopping overmind for %s (pid %d)\n", repo, d.PID)
-		_ = o.Runner.Check(o.Project.Root, "kill", "-TERM", strconv.Itoa(d.PID))
-	}
-}
-
-// countFor counts the daemons for repo.
-func countFor(daemons []hostOvermind, repo string) int {
-	n := 0
-	for _, d := range daemons {
-		if d.Repo == repo {
-			n++
-		}
-	}
-	return n
 }

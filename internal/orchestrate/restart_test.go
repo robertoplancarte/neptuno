@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -15,8 +16,8 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/project"
 )
 
-// restartSetup makes api a Rails app behind http://api.localhost, with its
-// overmind running web and worker.
+// restartSetup makes api a Rails app behind http://api.localhost, with web
+// and worker running.
 func restartSetup(t *testing.T) (*Orchestrator, *fakeRunner, *strings.Builder) {
 	t.Helper()
 	old := pollInterval
@@ -38,15 +39,28 @@ func restartSetup(t *testing.T) (*Orchestrator, *fakeRunner, *strings.Builder) {
 			t.Fatal(err)
 		}
 	}
-	f.overminds[socket("api")] = true
+	fakeSup(o).running("api", "web", "worker")
+	if err := o.setRun("api", "r1"); err != nil {
+		t.Fatal(err)
+	}
 	var log strings.Builder
 	o.Log = &log
 	return o, f, &log
 }
 
-const (
-	statusBefore = "PROCESS PID STATUS\nweb 100 running\nworker 101 running\n"
-	statusAfter  = "PROCESS PID STATUS\nweb 200 running\nworker 201 running\n"
+// plist builds a process list from name, pid and status triples, such as
+// plist("web", 100, ProcRunning).
+func plist(fields ...any) []Process {
+	var out []Process
+	for i := 0; i+2 < len(fields); i += 3 {
+		out = append(out, Process{Name: fields[i].(string), PID: fields[i+1].(int), Status: fields[i+2].(string)})
+	}
+	return out
+}
+
+var (
+	statusBefore = plist("web", 100, ProcRunning, "worker", 101, ProcRunning)
+	statusAfter  = plist("web", 200, ProcRunning, "worker", 201, ProcRunning)
 )
 
 // probes answers the health checks with codes in turn, repeating the last,
@@ -68,17 +82,17 @@ func probes(o *Orchestrator, codes ...int) *[]string {
 }
 
 func TestRestartWaitsForNewProcessesAndHealth(t *testing.T) {
-	o, f, log := restartSetup(t)
+	o, _, log := restartSetup(t)
 	// The old pids still show right after the restart, then web is between
 	// processes, then both run again.
-	f.statuses = []string{statusBefore, statusBefore, "PROCESS PID STATUS\nweb 0 running\nworker 201 running\n", statusAfter}
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, statusBefore, plist("web", 0, ProcDead, "worker", 201, ProcRunning), statusAfter}
 	urls := probes(o, 0, 502, 200)
 
 	if err := o.Restart("api", "", RestartOptions{Wait: time.Second}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(f.cmds, "overmind restart -s .neptuno/run/api.sock") {
-		t.Errorf("commands:\n%s", strings.Join(f.cmds, "\n"))
+	if !slices.Contains(fakeSup(o).calls, "restart api web,worker") {
+		t.Errorf("supervisor calls: %q", fakeSup(o).calls)
 	}
 	if len(*urls) != 3 || (*urls)[0] != "http://api.localhost/up" {
 		t.Errorf("probed %q, want http://api.localhost/up three times", *urls)
@@ -90,9 +104,9 @@ func TestRestartWaitsForNewProcessesAndHealth(t *testing.T) {
 }
 
 func TestRestartOneProcessWaitsOnlyForIt(t *testing.T) {
-	o, f, _ := restartSetup(t)
+	o, _, _ := restartSetup(t)
 	// worker keeps its pid: only web is restarted.
-	f.statuses = []string{statusBefore, "PROCESS PID STATUS\nweb 200 running\nworker 101 running\n"}
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, plist("web", 200, ProcRunning, "worker", 101, ProcRunning)}
 	probes(o, 200)
 	if err := o.Restart("api", "web", RestartOptions{Wait: time.Second}); err != nil {
 		t.Fatal(err)
@@ -100,8 +114,8 @@ func TestRestartOneProcessWaitsOnlyForIt(t *testing.T) {
 }
 
 func TestRestartTimesOut(t *testing.T) {
-	o, f, _ := restartSetup(t)
-	f.statuses = []string{statusBefore, statusAfter}
+	o, _, _ := restartSetup(t)
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, statusAfter}
 	probes(o, 502)
 	err := o.Restart("api", "", RestartOptions{Wait: 30 * time.Millisecond})
 	if err == nil || !strings.Contains(err.Error(), "api did not answer at http://api.localhost/up") ||
@@ -110,7 +124,7 @@ func TestRestartTimesOut(t *testing.T) {
 	}
 
 	// A process that never comes back.
-	f.statuses = []string{statusBefore}
+	fakeSup(o).seq["api"] = [][]Process{statusBefore}
 	err = o.Restart("api", "", RestartOptions{Wait: 30 * time.Millisecond})
 	if err == nil || !strings.Contains(err.Error(), "web, worker did not start again") {
 		t.Errorf("err = %v", err)
@@ -118,8 +132,8 @@ func TestRestartTimesOut(t *testing.T) {
 }
 
 func TestRestartFailsWhenAProcessDiesWhileBooting(t *testing.T) {
-	o, f, _ := restartSetup(t)
-	f.statuses = []string{statusBefore, statusAfter, statusAfter, "PROCESS PID STATUS\nweb 200 dead\nworker 201 running\n"}
+	o, _, _ := restartSetup(t)
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, statusAfter, statusAfter, plist("web", 0, ProcExited, "worker", 201, ProcRunning)}
 	probes(o, 502)
 	err := o.Restart("api", "", RestartOptions{Wait: time.Minute})
 	if err == nil || !strings.Contains(err.Error(), "web exited while api was starting") {
@@ -128,8 +142,8 @@ func TestRestartFailsWhenAProcessDiesWhileBooting(t *testing.T) {
 }
 
 func TestRestartHealthConfig(t *testing.T) {
-	o, f, log := restartSetup(t)
-	f.statuses = []string{statusBefore, statusAfter}
+	o, _, log := restartSetup(t)
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, statusAfter}
 
 	o.Project.Config.Repos["api"] = project.RepoConfig{Health: "off"}
 	urls := probes(o, 200)
@@ -141,7 +155,7 @@ func TestRestartHealthConfig(t *testing.T) {
 	}
 
 	o.Project.Config.Repos["api"] = project.RepoConfig{Health: "healthz"}
-	f.statuses = []string{statusBefore, statusAfter}
+	fakeSup(o).seq["api"] = [][]Process{statusBefore, statusBefore, statusAfter}
 	urls = probes(o, 404)
 	if err := o.Restart("api", "", RestartOptions{Wait: time.Second}); err != nil {
 		t.Fatal(err)
@@ -179,67 +193,31 @@ func TestHealthURLDefaults(t *testing.T) {
 	}
 }
 
-// TestRestartReplacesStrayOverminds checks that a repo with two overmind
-// daemons gets both stopped and one started in their place, which restarts
-// every process.
-func TestRestartReplacesStrayOverminds(t *testing.T) {
+// TestRestartStopsLegacyOverminds checks that the overmind daemons an
+// older neptuno left running for a repo are stopped, and every process
+// started again in their place.
+func TestRestartStopsLegacyOverminds(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f, log := restartSetup(t)
 	root := o.Project.Root
 	f.ps = "  11 overmind start -d " + root + " -s .neptuno/run/api.sock -w acme-api\n" +
 		"  12 overmind start -d " + root + " -s .neptuno/run/api.sock -w acme-api\n"
 	f.alive = map[int]bool{11: true, 12: true}
-	f.statuses = []string{statusAfter}
 	probes(o, 200)
 
 	if err := o.Restart("api", "web", RestartOptions{Wait: time.Second}); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	for _, c := range f.cmds {
-		got = append(got, strings.Fields(c)[0]+" "+strings.Fields(c)[1])
+	if got := strings.Join(f.cmds, "\n"); !strings.Contains(got, "kill -TERM 11\nkill -TERM 12") {
+		t.Errorf("commands:\n%s", got)
 	}
-	want := []string{"overmind quit", "kill -TERM", "kill -TERM", "overmind start"}
-	for _, w := range want {
-		i := slices.Index(got, w)
-		if i < 0 {
-			t.Fatalf("commands:\n%s\nwant %q in order", strings.Join(f.cmds, "\n"), want)
-		}
-		got = got[i+1:]
+	if want := []string{"stop api", "start api web,worker"}; !reflect.DeepEqual(fakeSup(o).calls, want) {
+		t.Errorf("supervisor calls = %q, want %q", fakeSup(o).calls, want)
 	}
-	if slices.Contains(f.cmds, "overmind restart -s .neptuno/run/api.sock web") {
-		t.Error("restarted through a socket shared by two daemons")
-	}
-	for _, s := range []string{"api has 2 overmind daemons", "Restarting all of api's processes, not only web", "api is up"} {
+	for _, s := range []string{"Restarting all of api's processes, not only web", "api is up"} {
 		if !strings.Contains(log.String(), s) {
 			t.Errorf("log lacks %q:\n%s", s, log)
 		}
-	}
-}
-
-// TestRestartRecoversAnOvermindItsSocketLost checks that an overmind that
-// runs but does not answer on its socket is replaced instead of reported
-// as not running.
-func TestRestartRecoversAnOvermindItsSocketLost(t *testing.T) {
-	t.Setenv("TMUX", "")
-	o, f, log := restartSetup(t)
-	delete(f.overminds, socket("api"))
-	f.ps = "  11 overmind start -d " + o.Project.Root + " -s .neptuno/run/api.sock -w acme-api\n"
-	f.alive = map[int]bool{11: true}
-	f.statuses = []string{statusAfter}
-	probes(o, 200)
-	if err := o.Restart("api", "", RestartOptions{Wait: time.Second}); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(f.cmds, "kill -TERM 11") || !strings.Contains(log.String(), "does not answer on its socket") {
-		t.Errorf("commands:\n%s\nlog:\n%s", strings.Join(f.cmds, "\n"), log)
-	}
-}
-
-func TestParseProcessStates(t *testing.T) {
-	got := parseProcessStates("PROCESS   PID       STATUS\nweb       4242      running\ncss       0         dead\n")
-	if got["web"] != (processState{4242, "running"}) || got["css"] != (processState{0, "dead"}) || len(got) != 2 {
-		t.Errorf("got %v", got)
 	}
 }
 

@@ -33,9 +33,9 @@ type ServiceStatus struct {
 	Health string
 	// Ports are the container's published ports, such as 5432->5432.
 	Ports []string
-	// Overmind is true while the repo's overmind answers on its socket.
-	Overmind bool
-	// Processes are overmind's processes and their states.
+	// Supervised is true while the repo's processes have their window.
+	Supervised bool
+	// Processes are the repo's processes and their states.
 	Processes []ProcessStatus
 	// Window is true when the repo has a window in the project's session.
 	Window bool
@@ -67,7 +67,8 @@ type ServiceStatus struct {
 	Warnings []string
 }
 
-// ProcessStatus is one line of `overmind status`.
+// ProcessStatus is one of a repo's processes: its name and whether it is
+// running or has exited.
 type ProcessStatus struct {
 	Name   string
 	Status string
@@ -86,7 +87,7 @@ type GitStatus struct {
 
 // Running reports whether anything of the service is up.
 func (s ServiceStatus) Running() bool {
-	return s.Container == "running" || s.Overmind
+	return s.Container == "running" || s.Supervised
 }
 
 // State is a one-word summary: running, partial, exited, stopped and so on.
@@ -97,10 +98,10 @@ func (s ServiceStatus) State() string {
 	if p := s.Progress; p != nil && (p.Busy() || !s.Running()) {
 		return p.Phase
 	}
-	if s.Overmind {
+	if s.Supervised {
 		up := 0
 		for _, p := range s.Processes {
-			if p.Status == "running" {
+			if p.Status == ProcRunning {
 				up++
 			}
 		}
@@ -164,10 +165,13 @@ func (o *Orchestrator) Status() []ServiceStatus {
 			s.Env = st.EnvFor(name, p.Config.DefaultEnv)
 			s.Envs = env.Resolver{Dir: p.Path("environments")}.Configs(name, p.Config.DefaultEnv, s.Env)
 			s.Window = windows[name]
-			if procs, err := o.Runner.Output(p.Root, "overmind", "status", "-s", socket(name)); err == nil {
-				s.Overmind, s.Processes = true, parseOvermindStatus(procs)
+			if list, ok := o.supervisor().Processes(name); ok {
+				s.Supervised = true
+				for _, proc := range list {
+					s.Processes = append(s.Processes, ProcessStatus{Name: proc.Name, Status: proc.Status})
+				}
 			}
-			if s.Overmind {
+			if s.Supervised {
 				s.Warnings = o.exitWarnings(s)
 			}
 			s.Git = o.gitStatus(p.Path("repos", name))
@@ -306,19 +310,6 @@ func parseComposePS(out string) map[string]composeContainer {
 		m[c.Service] = c
 	}
 	return m
-}
-
-// parseOvermindStatus reads `overmind status`, a PROCESS PID STATUS table.
-func parseOvermindStatus(out string) []ProcessStatus {
-	var procs []ProcessStatus
-	for i, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if i == 0 && len(f) > 0 && f[0] == "PROCESS" || len(f) < 2 {
-			continue
-		}
-		procs = append(procs, ProcessStatus{Name: f[0], Status: f[len(f)-1]})
-	}
-	return procs
 }
 
 // gitStatus describes the checkout in dir, or returns nil when it is not one.

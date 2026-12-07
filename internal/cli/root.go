@@ -13,8 +13,8 @@ func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "neptuno",
 		Short: "Environment as code for multi-repo development",
-		Long: "Neptuno runs a multi-repo development environment by driving docker compose,\n" +
-			"overmind and tmux. Run it with no arguments inside a project to open the\n" +
+		Long: "Neptuno runs a multi-repo development environment by driving docker compose\n" +
+			"and tmux. Run it with no arguments inside a project to open the\n" +
 			"dashboard, which shows every repo and service, its state and its git\n" +
 			"commit, and starts, stops, restarts, rebuilds and opens them. It runs in the first\n" +
 			"window of the project's tmux session, which neptuno creates if needed and\n" +

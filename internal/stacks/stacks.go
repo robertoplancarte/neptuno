@@ -7,7 +7,7 @@
 //	Dockerfile   the development image
 //	entrypoint.sh  setup run at container start, such as bundle install
 //	             (optional); Procfile processes wait for it
-//	Procfile     the processes overmind runs
+//	Procfile     the processes neptuno runs
 //	base.env     the repo's base environment
 //	app/         files copied into a brand-new repo (optional); a .tmpl
 //	             suffix is dropped, so app/go.mod.tmpl becomes go.mod

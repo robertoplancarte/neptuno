@@ -55,7 +55,7 @@ type DashboardOptions struct {
 	Exec func(name string, args ...string) (string, error)
 	// Stacks lists the stacks the add-repo form offers.
 	Stacks func() ([]*stacks.Stack, error)
-	// HostWarnings reports overmind daemons on the host that should not be
+	// HostWarnings reports overmind daemons an older neptuno left
 	// running, for the project panel. It runs off the UI goroutine.
 	HostWarnings func() []string
 	// Traces lists the Playwright traces of the repos that use Playwright,
@@ -102,7 +102,7 @@ type dashboard struct {
 	menu *mcpMenu
 	// mcp is the project's MCP setup, once loaded.
 	mcp *orchestrate.MCPSummary
-	// hostWarnings are the project's stray overmind daemons.
+	// hostWarnings are the overmind daemons an older neptuno left running.
 	hostWarnings []string
 	lastIn       map[int]int
 	// actions holds each service's last background action, and nextAction
@@ -472,7 +472,7 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		case !ok:
 		case !row.Repo:
 			m.message = "restart works on repos; press s then u to restart a service"
-		case !row.Overmind:
+		case !row.Supervised:
 			m.message = row.Name + " is not running; press u to start it"
 		default:
 			return m, m.run("restart "+row.Name, []string{row.Name}, "restart", row.Name)
@@ -536,7 +536,7 @@ func (m *dashboard) envKey(key string) tea.Cmd {
 
 // switchEnvCommands sets a repo's env and, when it is running, restarts it
 // with the new one: up recreates the container, whose env_file changed, and
-// overmind with it; a host repo's processes reread the env on restart.
+// its processes with it; a host repo's processes reread the env on restart.
 func switchEnvCommands(r orchestrate.ServiceStatus, config string) [][]string {
 	cmds := [][]string{{"env", "use", r.Name + "=" + config}}
 	switch {
@@ -797,7 +797,7 @@ func (m *dashboard) jumpSection(dir int) {
 
 func (m *dashboard) repoCells(r orchestrate.ServiceStatus) []string {
 	procs := "-"
-	if r.Overmind {
+	if r.Supervised {
 		up := 0
 		for _, p := range r.Processes {
 			if p.Status == "running" {
@@ -1130,7 +1130,7 @@ func wrapWarnings(lines []string, width int) []string {
 
 // StatusWarnings lists what `neptuno status` warns about below the
 // tables: each repo's stopped processes that could not start, and the
-// project's stray overmind daemons.
+// overmind daemons an older neptuno left running.
 func StatusWarnings(rows []orchestrate.ServiceStatus, host []string) string {
 	var b strings.Builder
 	for _, r := range rows {

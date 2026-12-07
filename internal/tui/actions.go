@@ -87,7 +87,7 @@ func (m *dashboard) runAll(name string, targets []string, cmds ...[]string) tea.
 
 // startAction runs script with sh in dir and sends its output as it comes,
 // then its end. The output goes through a file rather than a pipe, so a
-// process it leaves running, such as overmind, doesn't hold it open, and
+// process it leaves running, such as a tmux server, doesn't hold it open, and
 // quitting the dashboard doesn't cut the command off.
 func startAction(id int, dir, script string) <-chan actionMsg {
 	ch := make(chan actionMsg, 16)

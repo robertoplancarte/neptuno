@@ -60,7 +60,7 @@ func (m *dashboard) availableActions() []menuAction {
 	add("s", "Stop "+targets, "")
 	if r.Repo {
 		note := ""
-		if !r.Overmind {
+		if !r.Supervised {
 			note = "not running; start it with u"
 		}
 		add("r", "Restart "+r.Name+"'s processes", note)

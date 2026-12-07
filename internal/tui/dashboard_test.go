@@ -20,7 +20,7 @@ import (
 
 func dashboardRows() []orchestrate.ServiceStatus {
 	return []orchestrate.ServiceStatus{
-		{Name: "api", Repo: true, RunMode: "container", Build: true, Container: "running", Overmind: true, Window: true, Env: "local", Envs: []string{"local", "staging", "production"},
+		{Name: "api", Repo: true, RunMode: "container", Build: true, Container: "running", Supervised: true, Window: true, Env: "local", Envs: []string{"local", "staging", "production"},
 			Processes: []orchestrate.ProcessStatus{{Name: "web", Status: "running"}, {Name: "worker", Status: "running"}},
 			Git: &orchestrate.GitStatus{Branch: "main", Commit: "abc1234", Subject: "Add login", Author: "Roberto",
 				Date: time.Date(2026, 10, 30, 12, 0, 0, 0, time.Local)}},
@@ -147,7 +147,7 @@ func TestSwitchEnvCommands(t *testing.T) {
 	if got, want := switchEnvCommands(rows[1], "local"), [][]string{{"env", "use", "docs=local"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("stopped repo: %v", got)
 	}
-	rows[1].Overmind = true
+	rows[1].Supervised = true
 	if got, want := switchEnvCommands(rows[1], "local"), [][]string{{"env", "use", "docs=local"}, {"restart", "docs"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("running host repo: %v", got)
 	}
@@ -267,7 +267,7 @@ func TestHealthLabel(t *testing.T) {
 			t.Errorf("healthLabel(%s) = %q, want %q", h, got, want)
 		}
 	}
-	r.Container, r.Overmind = "", false
+	r.Container, r.Supervised = "", false
 	if got := ansi.Strip(healthLabel(r, id)); got != "stopped" {
 		t.Errorf("healthLabel of a stopped repo = %q", got)
 	}

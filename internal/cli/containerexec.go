@@ -8,9 +8,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newContainerExecCommand backs container-mode Procfiles: overmind runs it
+// newContainerExecCommand backs container-mode Procfiles: neptuno runs it
 // for each line, and it runs the command in the repo's container with
-// docker compose exec, recorded under the overmind run, and stops it there
+// docker compose exec, recorded under the run, and stops it there
 // when the line is stopped or its terminal goes away.
 func newContainerExecCommand() *cobra.Command {
 	var wait bool

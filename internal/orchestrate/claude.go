@@ -62,12 +62,12 @@ func (o *Orchestrator) Claude(opts ClaudeOptions) error {
 // "" when it has none.
 func (o *Orchestrator) claudePane() string {
 	out, err := o.Runner.Output(o.Project.Root, "tmux", "list-panes", "-t", o.target(DashboardWindow),
-		"-F", "#{pane_id}\t#{pane_start_command}")
+		"-F", "#{pane_id}"+paneSep+"#{pane_start_command}")
 	if err != nil {
 		return ""
 	}
 	for _, line := range strings.Split(out, "\n") {
-		id, command, _ := strings.Cut(line, "\t")
+		id, command, _ := strings.Cut(line, paneSep)
 		if strings.Contains(command, strings.TrimSpace(claudeMark)) {
 			return id
 		}

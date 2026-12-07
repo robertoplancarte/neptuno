@@ -44,7 +44,7 @@ func TestStatusExplainsPortConflicts(t *testing.T) {
 	if err := RecordExit(root, "api", "web", `Address already in use - bind(2) for "0.0.0.0" port 3000 (Errno::EADDRINUSE)`); err != nil {
 		t.Fatal(err)
 	}
-	s := ServiceStatus{Name: "api", Repo: true, RunMode: "container", Container: "running", Overmind: true,
+	s := ServiceStatus{Name: "api", Repo: true, RunMode: "container", Container: "running", Supervised: true,
 		Processes: []ProcessStatus{{"web", "dead"}, {"worker", "running"}}}
 	for _, tc := range []struct{ probe, want string }{
 		{"pid=88\npgid=80\ncmd=puma 6.4.2 (tcp://0.0.0.0:3000) [app]\nrun=before\nproc=web\n",
@@ -102,8 +102,9 @@ func TestHostWarningsAndDown(t *testing.T) {
 		"  108 vim overmind start -w acme-shop -d " + root,
 	}, "\n")
 	want := []string{
-		"api has 2 overmind daemons (pids 101, 102), probably from starting it twice; stop them with: neptuno down api",
-		"overmind for shop (pids 103, 104) is still running, but shop is not a repo in this project; stop it with: neptuno down shop",
+		"overmind for api (pids 101, 102) is left from an older neptuno, which ran processes with it; stop it with: neptuno down api",
+		"overmind for shop (pids 103, 104) is left from an older neptuno, which ran processes with it; stop it with: neptuno down shop",
+		"overmind for docs (pid 105) is left from an older neptuno, which ran processes with it; stop it with: neptuno down docs",
 	}
 	if got := o.HostWarnings(); !reflect.DeepEqual(got, want) {
 		t.Errorf("HostWarnings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

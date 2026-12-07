@@ -1,4 +1,4 @@
-// Package procfile reads Procfiles and rewrites them so overmind, running on
+// Package procfile reads Procfiles and rewrites them so neptuno, running on
 // the host, executes each process inside its repo's container.
 package procfile
 
@@ -100,7 +100,7 @@ func ContainerScript(service, command string, waitForEntrypoint bool) string {
 // WrapContainer runs each command inside the compose service through
 // `neptuno container-exec`, which runs it with `docker compose exec` and
 // stops it when the Procfile line is stopped or its session goes away.
-// overmind gives each line a TTY, so exec allocates one too and debuggers
+// Each line's tmux pane is a TTY, so exec allocates one too and debuggers
 // and REPLs work. With waitForEntrypoint, each command first waits for the
 // entrypoint to write a marker, and stops if it failed.
 func WrapContainer(entries []Entry, neptuno, service string, waitForEntrypoint bool) []Entry {
