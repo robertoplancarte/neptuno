@@ -443,13 +443,8 @@ installed. Set `NEPTUNO_MUX=rex` (or `tmux`) to choose.
 
 In Rex, the session is called `neptuno-<project>` as in tmux. Its `neptuno`
 window runs the dashboard with Claude Code in a block labelled `claude` below
-it. Each repo gets a window with a shell in the repo's directory, and each of
-its processes runs in a floating layer of that window, in a block labelled
-`<repo>/<process>`. The layers start minimized, so the processes keep running out
-of sight, and they work like tabs: open one from the window, and the dashboard
-minimizes the one that was open. (Rex keeps at least one block of a window
-visible, which is what the shell is for.) If Rex can't make the layers, the
-blocks go beside the shell instead. Rex has no terminal client to attach with, so `neptuno`
+it, and each repo gets a window with a block per process, labelled
+`<repo>/<process>`. Rex has no terminal client to attach with, so `neptuno`
 outside Rex starts the session and tells you to open it from Rex's session
 picker. Each process runs through `neptuno proc-run`, which works like a tmux
 pane does: Ctrl-C stops the process and leaves a shell with a note on how to run
