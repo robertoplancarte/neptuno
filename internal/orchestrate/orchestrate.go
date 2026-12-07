@@ -128,6 +128,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	var windows []string
 	for _, repo := range plan.Repos {
 		o.warnIfEmpty(repo)
+		o.warnNoInit(repo)
 		ok, err := o.writeProcfile(repo)
 		if err != nil {
 			return err
@@ -284,6 +285,18 @@ func (o *Orchestrator) writeProcfile(repo string) (bool, error) {
 		entries = procfile.WrapContainer(entries, o.Neptuno, repo, err == nil)
 	}
 	return true, procfile.Write(o.generatedProcfile(repo), entries)
+}
+
+// warnNoInit warns when a container-mode repo's service has no init: true.
+// Its PID 1, such as `sleep infinity`, then never reaps the processes that
+// exit, and they stay in the container as zombies.
+func (o *Orchestrator) warnNoInit(repo string) {
+	p := o.Project
+	svc, ok := p.Services[repo]
+	if !ok || svc.Init || p.RunMode(repo) != project.RunContainer {
+		return
+	}
+	fmt.Fprintf(o.Log, "warning: compose.yml doesn't set init: true for %s, so processes that exit stay in its container as zombies; add `init: true` to its service and run `neptuno up %s` again\n", repo, repo)
 }
 
 func (o *Orchestrator) warnIfEmpty(repo string) {

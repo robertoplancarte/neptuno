@@ -60,6 +60,9 @@ type Service struct {
 	// Build is true when compose.yml gives the service a build section, so
 	// compose builds its image from a Dockerfile rather than pulling it.
 	Build bool
+	// Init is true when compose.yml sets init: true, so an init process
+	// runs as the container's PID 1 and reaps the processes that exit.
+	Init bool
 }
 
 // Project is a loaded Neptuno project.
@@ -146,6 +149,7 @@ type composeFile struct {
 	Services map[string]struct {
 		DependsOn dependsOn `yaml:"depends_on"`
 		Build     any       `yaml:"build"`
+		Init      *bool     `yaml:"init"`
 	} `yaml:"services"`
 }
 
@@ -186,6 +190,9 @@ func (p *Project) loadCompose() error {
 			s.Name = svc
 			s.DependsOn = appendUnique(s.DependsOn, def.DependsOn...)
 			s.Build = s.Build || def.Build != nil
+			if def.Init != nil {
+				s.Init = *def.Init
+			}
 			p.Services[svc] = s
 		}
 	}

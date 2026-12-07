@@ -59,22 +59,30 @@ func randomHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// aliveFunc defines neptuno_alive, which succeeds when the process group
+// whose leader PID it is given has a member that is not a zombie. kill -0
+// counts zombies, and a container whose PID 1 doesn't reap them, such as
+// one running `sleep infinity` without init: true, keeps every process
+// that exits as one, so a stopped group would look alive forever.
+const aliveFunc = `neptuno_alive() { _g=$1; for _f in /proc/[0-9]*/stat; do read -r _st < "$_f" 2>/dev/null || continue; ` +
+	`_st=${_st##*) }; set -- $_st; [ "$3" = "$_g" ] && [ "$1" != Z ] && return 0; done; return 1; }; `
+
 // oursFunc defines neptuno_ours, which reads a file under ProcsDir into pid
 // and succeeds when that process group still exists and is the one
 // recorded: its leader is the recorded process, or has exited, in which
 // case Linux does not reuse its PID while the group has members. It never
 // matches PID 1.
-const oursFunc = procfile.StartTimeFunc +
+const oursFunc = procfile.StartTimeFunc + aliveFunc +
 	`neptuno_ours() { read -r pid start < "$1" 2>/dev/null || return 1; ` +
 	`case $pid in ''|*[!0-9]*|0|1) return 1;; esac; ` +
 	`if [ -d /proc/$pid ]; then [ "$(neptuno_start $pid)" = "$start" ] || return 1; fi; ` +
-	`kill -0 -$pid 2>/dev/null; }; `
+	`neptuno_alive $pid; }; `
 
 // stopFunc defines neptuno_stop, which sends TERM to the process groups
 // whose leader PIDs it is given, waits up to five seconds for them to exit,
 // and sends KILL to what is left.
 const stopFunc = `neptuno_stop() { for g in "$@"; do kill -TERM -$g 2>/dev/null; done; i=0; ` +
-	`while [ $i -lt 50 ]; do left=; for g in "$@"; do kill -0 -$g 2>/dev/null && left="$left $g"; done; ` +
+	`while [ $i -lt 50 ]; do left=; for g in "$@"; do neptuno_alive $g && left="$left $g"; done; ` +
 	`[ -z "$left" ] && return 0; sleep 0.1 2>/dev/null || sleep 1; i=$((i+1)); done; ` +
 	`for g in $left; do kill -KILL -$g 2>/dev/null; done; }; `
 
