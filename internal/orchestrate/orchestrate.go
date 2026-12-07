@@ -59,6 +59,10 @@ type UpOptions struct {
 	NoCache bool
 	// Pull pulls newer base images while building, with Rebuild.
 	Pull bool
+	// SecretsChecked says the caller already filled in the started repos'
+	// *.local.env files from their examples, asking in a terminal. Without
+	// it, Up writes placeholders for missing keys itself, without asking.
+	SecretsChecked bool
 }
 
 // Plan is what Up will start.
@@ -112,6 +116,12 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	var rebuild []string
 	if opts.Rebuild {
 		if rebuild, err = o.rebuildTargets(opts.Selected); err != nil {
+			return err
+		}
+	}
+
+	if !opts.SecretsChecked {
+		if err := o.fillSecrets(plan.Services, opts.Set); err != nil {
 			return err
 		}
 	}
@@ -211,6 +221,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	if _, err := o.SyncMCP(); err != nil {
 		fmt.Fprintf(o.Log, "warning: could not write the MCP configs: %v\n", err)
 	}
+	o.remindSecrets(plan.Services)
 
 	if len(windows) == 0 || opts.Detach {
 		if len(windows) > 0 {
@@ -513,13 +524,17 @@ func ClosesOnExit(command string) bool {
 
 // DeadPaneCommand is what the window of a process that exited runs instead:
 // a note on how to rerun it, then the user's shell, in the project root.
-func DeadPaneCommand(repo, process, status string) string {
+func DeadPaneCommand(repo, process, status string, notes ...string) string {
 	exited := "exited"
 	if status != "" {
 		exited += " with status " + status
 	}
 	msg := fmt.Sprintf("%s %s. Run it again with: neptuno restart %s:%s", process, exited, repo, process)
-	return deadPaneMark + fmt.Sprintf(`echo; echo %s; echo; exec "${SHELL:-/bin/sh}"`, procfile.Quote(msg))
+	echo := ""
+	for _, n := range notes {
+		echo += "echo " + procfile.Quote(n) + "; "
+	}
+	return deadPaneMark + fmt.Sprintf(`echo; %secho %s; echo; exec "${SHELL:-/bin/sh}"`, echo, procfile.Quote(msg))
 }
 
 // containerIDs maps container-mode repos to their running container, if any.

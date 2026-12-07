@@ -16,6 +16,8 @@ C='single # kept'
 D="double \"quoted\""
 E=
   F = spaced
+G= # optional
+H=#not-a-comment
 `
 	got, err := Parse(strings.NewReader(in))
 	if err != nil {
@@ -28,6 +30,8 @@ E=
 		{"D", `double "quoted"`},
 		{"E", ""},
 		{"F", "spaced"},
+		{"G", ""},
+		{"H", "#not-a-comment"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Parse = %v\nwant %v", got, want)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/robertoplancarte/neptuno/internal/scaffold"
+	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/stacks"
 	"github.com/robertoplancarte/neptuno/internal/tui"
 	"github.com/spf13/cobra"
@@ -20,6 +22,7 @@ import (
 
 func newAddCommand() *cobra.Command {
 	var opts add.Options
+	var noSecretsPrompt bool
 	cmd := &cobra.Command{
 		Use:   "add <repo> [git-url]",
 		Short: "Add a repo: clone an existing one, or start a new one from a stack",
@@ -68,6 +71,11 @@ func newAddCommand() *cobra.Command {
 			if _, err := o.SyncMCP(); err != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not write the MCP configs or the repo's subagent: %v\n", err)
 			}
+			// The project may have committed examples for the repo's
+			// git-ignored *.local.env files.
+			if err := fillSecrets(cmd, p, []string{opts.Name}, nil, noSecretsPrompt); err != nil && !errors.Is(err, secrets.ErrCancelled) {
+				return err
+			}
 			return nil
 		},
 	}
@@ -76,6 +84,7 @@ func newAddCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.NoGenerate, "no-generate", false, "skip the stack's app generator")
 	cmd.Flags().StringSliceVarP(&opts.With, "with", "w", nil, "stack options to turn on, such as --with action_text,storage_s3")
 	cmd.Flags().StringSliceVar(&opts.Without, "without", nil, "stack options to turn off, such as --without tailwind")
+	cmd.Flags().BoolVar(&noSecretsPrompt, "no-secrets-prompt", false, "don't ask for the repo's secrets; write placeholders for missing keys")
 	cmd.Flags().BoolVar(&opts.Wildcard, "wildcard", false, "also route *.<repo>.localhost to the repo, such as one subdomain per tenant; rerun on an existing repo to turn it on")
 	return cmd
 }

@@ -166,7 +166,7 @@ func (o *Orchestrator) Status() []ServiceStatus {
 				}
 			}
 			if s.Supervised {
-				s.Warnings = o.exitWarnings(s)
+				s.Warnings = append(o.exitWarnings(s), o.secretWarnings(s)...)
 			}
 			s.Git = o.gitStatus(p.Path("repos", name))
 		}

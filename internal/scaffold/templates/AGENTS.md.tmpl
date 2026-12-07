@@ -19,6 +19,11 @@ this folder. `neptuno compose` runs whichever compose this machine has.
   `<repo>/*.local.env`.
   `neptuno env show <repo>` prints the merged result and where each value
   comes from.
+  Secrets live in those git-ignored `*.local.env` files, described by committed
+  `*.local.env.example` files. Without a terminal, Neptuno writes
+  `CHANGEME_<KEY>` placeholders for missing ones; `neptuno secrets --check`
+  lists them. Never read, print or commit secret values: ask the user to fill
+  placeholders in with `neptuno secrets` in their terminal.
 - `compose.yml`: the containers.{{if .Services}} Shared services are reachable from the
   repos' containers by name:{{range $i, $s := .Services}}{{if $i}},{{end}} {{$s.Title}} at `{{$s.Address}}`{{end}}.{{end}}
   `neptuno init` here adds a default service the project doesn't have yet.

@@ -12,6 +12,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/env"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/state"
 	"github.com/robertoplancarte/neptuno/internal/tui"
 	"github.com/spf13/cobra"
@@ -19,8 +20,8 @@ import (
 
 func newUpCommand() *cobra.Command {
 	var (
-		all, detach bool
-		set         []string
+		all, detach, noSecretsPrompt bool
+		set                          []string
 	)
 	cmd := &cobra.Command{
 		Use:   "up [service...]",
@@ -31,7 +32,10 @@ func newUpCommand() *cobra.Command {
 			"menu of the repos and services in compose.yml.\n" +
 			"Containers start with docker compose. Each repo gets a window in the\n" +
 			"project's tmux session with a pane for each line of its Procfile, so one\n" +
-			"process exiting leaves the others running, and Neptuno then attaches to it.",
+			"process exiting leaves the others running, and Neptuno then attaches to it.\n\n" +
+			"First, for every *.local.env.example the started repos and services have\n" +
+			"whose *.local.env is missing or lacks keys, it asks for the values in a\n" +
+			"terminal, or writes placeholders without one (see `neptuno secrets`).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
 			if err != nil {
@@ -49,12 +53,23 @@ func newUpCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return o.Up(orchestrate.UpOptions{Selected: selected, Set: extra, Detach: detach})
+			plan, err := o.Plan(selected)
+			if err != nil {
+				return err
+			}
+			if err := fillSecrets(cmd, o.Project, plan.Services, extra, noSecretsPrompt); err != nil {
+				if errors.Is(err, secrets.ErrCancelled) {
+					return nil
+				}
+				return err
+			}
+			return o.Up(orchestrate.UpOptions{Selected: selected, Set: extra, Detach: detach, SecretsChecked: true})
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "start every repo and service without showing the menu")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "do not attach to the tmux session")
-	cmd.Flags().StringArrayVar(&set, "set", nil, "set KEY=value for this run, overriding env files (repeatable)")
+	cmd.Flags().StringArrayVar(&set, "set", nil, "set KEY=value for this run, overriding env files, and fill it into *.local.env files that lack it (repeatable)")
+	cmd.Flags().BoolVar(&noSecretsPrompt, "no-secrets-prompt", false, "don't ask for the secrets that *.local.env.example files list; write placeholders for missing keys")
 	return cmd
 }
 

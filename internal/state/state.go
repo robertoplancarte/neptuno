@@ -23,6 +23,10 @@ type State struct {
 	// .mcp.json, so it can drop them once they are no longer declared and
 	// leave the ones you added alone.
 	MCPServers []string `json:"mcp_servers,omitempty"`
+	// PlaceholderSecrets lists, by *.local.env file relative to the root,
+	// the keys `neptuno secrets` wrote a placeholder for. Key names only:
+	// values never go in the state file.
+	PlaceholderSecrets map[string][]string `json:"placeholder_secrets,omitempty"`
 }
 
 // Path returns the state file path under a project root.
