@@ -118,6 +118,12 @@ func Init(opts Options) ([]string, error) {
 		created = append(created, f.path)
 	}
 
+	extra, err := writeServiceFiles(dir, services)
+	created = append(created, extra...)
+	if err != nil {
+		return created, err
+	}
+
 	agents, err := writeAgentFiles(dir, data)
 	created = append(created, agents...)
 	if err != nil {

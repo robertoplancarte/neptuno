@@ -35,14 +35,40 @@ func (m *dashboard) loadTraces() tea.Cmd {
 	}
 }
 
-// setTraces takes a new list of traces, keeping the cursor on the trace it
-// was on.
+// traceItem is one row of the Traces list: a folder, holding the traces of
+// one repo or of the tests that span repos, or, when trace is set, one of
+// the traces in it.
+type traceItem struct {
+	// folder is the repo, or orchestrate.SharedTraces.
+	folder string
+	trace  *orchestrate.Trace
+	// count and failed sum up a folder's traces.
+	count, failed int
+}
+
+// sharedFolder is the shared traces' folder name in the Traces list.
+const sharedFolder = "shared"
+
+// folderName is how the Traces list names a folder.
+func folderName(folder string) string {
+	if folder == orchestrate.SharedTraces {
+		return sharedFolder
+	}
+	return folder
+}
+
+// setTraces takes a new list of traces, keeping the cursor on the trace or
+// folder it was on.
 func (m *dashboard) setTraces(msg tracesMsg) {
-	before, on := m.currentTrace()
+	before, on := m.currentTraceItem()
 	m.traces, m.tracesErr = msg.list, msg.err
 	if on {
-		for i, t := range m.visibleTraces() {
-			if t.Repo == before.Repo && t.File == before.File {
+		for i, it := range m.traceItems() {
+			same := it.folder == before.folder && (it.trace == nil) == (before.trace == nil)
+			if same && it.trace != nil {
+				same = it.trace.File == before.trace.File
+			}
+			if same {
 				m.cursor = len(m.rows) + len(m.volumes) + i
 				break
 			}
@@ -52,7 +78,8 @@ func (m *dashboard) setTraces(msg tracesMsg) {
 }
 
 // showTraces says whether the dashboard has a Traces list: only when a repo
-// uses Playwright, since only browser-driven tests leave traces.
+// uses Playwright, since only browser-driven tests leave traces, or when
+// tests that span repos left some.
 func (m *dashboard) showTraces() bool {
 	if m.opts.Traces == nil {
 		// `neptuno status` doesn't look for traces.
@@ -63,25 +90,106 @@ func (m *dashboard) showTraces() bool {
 			return true
 		}
 	}
-	return false
+	return slices.ContainsFunc(m.traces, orchestrate.Trace.Shared)
 }
 
-// visibleTraces are the traces the Traces list shows.
-func (m *dashboard) visibleTraces() []orchestrate.Trace {
+// traceItems are the rows the Traces list shows: a folder per repo with
+// traces, by name, then the shared one, each followed by its traces,
+// newest first, unless it is collapsed.
+func (m *dashboard) traceItems() []traceItem {
 	if !m.showTraces() {
 		return nil
 	}
-	return m.traces
+	byFolder := map[string][]int{}
+	var folders []string
+	for i, t := range m.traces {
+		if _, seen := byFolder[t.Repo]; !seen {
+			folders = append(folders, t.Repo)
+		}
+		byFolder[t.Repo] = append(byFolder[t.Repo], i)
+	}
+	slices.SortFunc(folders, func(a, b string) int {
+		if (a == orchestrate.SharedTraces) != (b == orchestrate.SharedTraces) {
+			if a == orchestrate.SharedTraces {
+				return 1
+			}
+			return -1
+		}
+		return compareNames(a, b)
+	})
+	var items []traceItem
+	for _, f := range folders {
+		head := traceItem{folder: f, count: len(byFolder[f])}
+		for _, i := range byFolder[f] {
+			if m.traces[i].Failed() {
+				head.failed++
+			}
+		}
+		items = append(items, head)
+		if m.collapsed[f] {
+			continue
+		}
+		for _, i := range byFolder[f] {
+			items = append(items, traceItem{folder: f, trace: &m.traces[i]})
+		}
+	}
+	return items
+}
+
+// currentTraceItem is the Traces list's row under the cursor, if it is on
+// one.
+func (m *dashboard) currentTraceItem() (traceItem, bool) {
+	list := m.traceItems()
+	i := m.cursor - len(m.rows) - len(m.volumes)
+	if m.onAddRepo || i < 0 || i >= len(list) {
+		return traceItem{}, false
+	}
+	return list[i], true
 }
 
 // currentTrace is the trace under the cursor, if it is on one.
 func (m *dashboard) currentTrace() (orchestrate.Trace, bool) {
-	list := m.visibleTraces()
-	i := m.cursor - len(m.rows) - len(m.volumes)
-	if m.onAddRepo || i < 0 || i >= len(list) {
+	it, ok := m.currentTraceItem()
+	if !ok || it.trace == nil {
 		return orchestrate.Trace{}, false
 	}
-	return list[i], true
+	return *it.trace, true
+}
+
+// currentTraceFolder is the Traces list's folder under the cursor, if it is
+// on one.
+func (m *dashboard) currentTraceFolder() (traceItem, bool) {
+	it, ok := m.currentTraceItem()
+	return it, ok && it.trace == nil
+}
+
+// toggleFolder opens or closes a folder of the Traces list, with the
+// cursor staying on it.
+func (m *dashboard) toggleFolder(folder string) {
+	m.collapsed[folder] = !m.collapsed[folder]
+	for i, it := range m.traceItems() {
+		if it.trace == nil && it.folder == folder {
+			m.cursor = len(m.rows) + len(m.volumes) + i
+			break
+		}
+	}
+	m.clampCursor()
+}
+
+// folderKey handles the keys that act on the folder under the cursor. It
+// reports whether it handled key.
+func (m *dashboard) folderKey(it traceItem, key string) (tea.Cmd, bool) {
+	switch key {
+	case "enter", "o", " ":
+		m.toggleFolder(it.folder)
+		return nil, true
+	case "f":
+		return m.refresh(), true
+	case "u", "s", "r", "e", "c", "m", "x", "y":
+		m.message = "that key works on repos, services and traces; enter opens or closes a folder"
+		return nil, true
+	}
+	return nil, false
 }
 
 // sections is how many lists the left side has.
@@ -174,9 +282,55 @@ func openInBrowser(url string) error {
 	return exec.Command(name, args...).Start()
 }
 
-// traceCells is a trace's columns in the left panel.
+// traceCells is a trace's columns in the left panel, indented under its
+// folder.
 func (m *dashboard) traceCells(t orchestrate.Trace) []string {
-	return []string{traceTest(t), resultLabel(t), t.Repo, strings.TrimSuffix(relative(m.now().Sub(t.Finished)), " ago")}
+	return []string{"  " + traceTest(t), resultLabel(t), strings.TrimSuffix(relative(m.now().Sub(t.Finished)), " ago")}
+}
+
+// folderLine is a folder's row in the Traces list, such as
+// "▾ shop  3 traces, 1 failed".
+func folderLine(it traceItem, open bool) (name, summary string) {
+	arrow := "▾ "
+	if !open {
+		arrow = "▸ "
+	}
+	summary = fmt.Sprintf("%d trace", it.count)
+	if it.count != 1 {
+		summary += "s"
+	}
+	if it.failed > 0 {
+		summary += fmt.Sprintf(", %d failed", it.failed)
+	}
+	return arrow + folderName(it.folder) + "/", summary
+}
+
+// traceRows renders the Traces list's rows, unstyled but for the results
+// and failure counts, and widened to the same columns.
+func (m *dashboard) traceRows(items []traceItem) []string {
+	var cells [][]string
+	for _, it := range items {
+		if it.trace != nil {
+			cells = append(cells, m.traceCells(*it.trace))
+		}
+	}
+	widths := columnWidths(cells)
+	rows := make([]string, len(items))
+	for j, it := range items {
+		if it.trace == nil {
+			name, summary := folderLine(it, !m.collapsed[it.folder])
+			if it.failed > 0 {
+				i := strings.Index(summary, ", ")
+				summary = summary[:i+2] + errStyle.Render(summary[i+2:])
+			}
+			rows[j] = nameStyle.Render(name) + "  " + labelStyle.Render(summary)
+			continue
+		}
+		c := m.traceCells(*it.trace)
+		line := formatRow(c, widths)
+		rows[j] = strings.Replace(line, c[1], resultStyle(*it.trace)(c[1]), 1)
+	}
+	return rows
 }
 
 // traceTest is the test's name without the test_ prefix Rails adds, such
@@ -212,32 +366,26 @@ const noTraces = "none yet: failed system tests save one"
 
 // traceLines renders the Traces list, scrolled so the cursor shows.
 func (m *dashboard) traceLines(height, width int) []string {
-	list := m.visibleTraces()
+	list := m.traceItems()
 	switch {
 	case m.tracesErr != nil && len(list) == 0:
 		return []string{errStyle.Render(m.tracesErr.Error())}
 	case len(list) == 0:
 		return []string{labelStyle.Render(noTraces)}
 	}
-	cells := make([][]string, len(list))
-	for i, t := range list {
-		cells[i] = m.traceCells(t)
-	}
-	widths := columnWidths(cells)
+	rows := m.traceRows(list)
 	start := 0
 	if j := m.cursor - len(m.rows) - len(m.volumes); j >= height {
 		start = j - height + 1
 	}
 	var lines []string
-	for j := start; j < len(cells) && len(lines) < height; j++ {
-		plain := "  " + formatRow(cells[j], widths)
+	for j := start; j < len(rows) && len(lines) < height; j++ {
 		if len(m.rows)+len(m.volumes)+j == m.cursor {
-			plain = ansi.Truncate(plain, width, "…")
+			plain := ansi.Truncate("  "+ansi.Strip(rows[j]), width, "…")
 			lines = append(lines, selectedRow.Render(plain+strings.Repeat(" ", max(0, width-lipgloss.Width(plain)))))
 			continue
 		}
-		res := cells[j][1]
-		lines = append(lines, strings.Replace(plain, res, resultStyle(list[j])(res), 1))
+		lines = append(lines, "  "+rows[j])
 	}
 	return lines
 }
@@ -258,7 +406,11 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
 	}
 	lines = append(lines, nameStyle.Render(traceTest(t)), "")
-	add("Repo", t.Repo)
+	if t.Shared() {
+		add("Folder", sharedFolder+labelStyle.Render(" (tests that span repos)"))
+	} else {
+		add("Repo", t.Repo)
+	}
 	if t.Result != "" {
 		add("Result", resultStyle(t)(resultLabel(t)))
 	}
@@ -279,7 +431,7 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 			add(label, errStyle.Render(l))
 		}
 	}
-	add("File", filepath.Join("repos", t.Repo, orchestrate.TracesDir, t.File))
+	add("File", filepath.ToSlash(filepath.Join(orchestrate.TracesFolder(t.Repo), t.File)))
 	add("Size", byteSize(t.Size))
 	lines = append(lines, "")
 	if why := m.playwrightDown(); why != "" {
@@ -292,6 +444,9 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		"",
 		labelStyle.Render("Step through each action with its screenshot, the DOM before and"),
 		labelStyle.Render("after, console output and network calls."))
+	if t.Shared() {
+		return strings.Join(lines, "\n")
+	}
 	if t.Location != "" {
 		lines = append(lines, "", labelStyle.Render("Run it again:"),
 			"  neptuno exec "+t.Repo+" -- bin/rails test "+t.Location)
@@ -299,6 +454,33 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 	lines = append(lines, "", labelStyle.Render("Failed system tests keep their traces. To keep every test's, run with"),
 		labelStyle.Render("PLAYWRIGHT_TRACE=all, such as:"),
 		"  neptuno exec "+t.Repo+" -- env PLAYWRIGHT_TRACE=all bin/rails test:system")
+	return strings.Join(lines, "\n")
+}
+
+// folderPanel describes a folder of the Traces list.
+func (m *dashboard) folderPanel(it traceItem) string {
+	name, summary := folderLine(it, !m.collapsed[it.folder])
+	lines := []string{nameStyle.Render(strings.TrimPrefix(strings.TrimPrefix(name, "▾ "), "▸ ")), ""}
+	add := func(label, value string) {
+		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
+	}
+	if it.folder == orchestrate.SharedTraces {
+		add("Holds", "the traces of tests that span repos")
+	} else {
+		add("Repo", it.folder)
+	}
+	add("Traces", summary)
+	add("Folder", filepath.ToSlash(orchestrate.TracesFolder(it.folder)))
+	verb := "closes"
+	if m.collapsed[it.folder] {
+		verb = "opens"
+	}
+	lines = append(lines, "", keyStyle.Render("enter")+" "+verb+" the folder.")
+	if it.folder == orchestrate.SharedTraces {
+		lines = append(lines, "",
+			labelStyle.Render("Tests that drive more than one repo live in "+orchestrate.SharedTestsDir+"/ and save"),
+			labelStyle.Render("their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+", in subfolders too."))
+	}
 	return strings.Join(lines, "\n")
 }
 

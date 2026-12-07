@@ -42,7 +42,7 @@ func (m *dashboard) loadVolumes() tea.Cmd {
 
 // total counts the rows the cursor moves over: the repos and services, then
 // the volumes, then the traces.
-func (m *dashboard) total() int { return len(m.rows) + len(m.volumes) + len(m.visibleTraces()) }
+func (m *dashboard) total() int { return len(m.rows) + len(m.volumes) + len(m.traceItems()) }
 
 // currentVolume is the volume under the cursor, if it is on one.
 func (m *dashboard) currentVolume() (orchestrate.Volume, bool) {

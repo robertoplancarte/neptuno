@@ -39,6 +39,10 @@ type Service struct {
 	Site string
 	// Env holds the lines every repo gets in environments/_shared/base.env.
 	Env string
+	// Files are files, relative to the project root, that the service
+	// needs, such as a folder it mounts: Init and AddServices write each
+	// one that is missing.
+	Files map[string]string
 	// OptIn services start unchecked in the init menu and are left out
 	// when init runs without --services. `neptuno add` adds one when a
 	// stack option it picks needs it.
@@ -86,21 +90,53 @@ const PlaywrightSite = `http://playwright.localhost {
 // published on a port other than 80.
 const PlaywrightURL = "http://playwright.localhost"
 
+// SharedTraces names the traces of tests that span repos in Trace Viewer
+// links, in place of a repo: they are in tests/tmp/playwright-traces.
+const SharedTraces = "_shared"
+
 // TraceViewerURL is where this machine opens one of a repo's Playwright
-// traces, a file in repos/<repo>/tmp/playwright-traces: the playwright
-// service's Trace Viewer at site, such as PlaywrightURL, which loads the
-// trace from the same server.
+// traces, a file in repos/<repo>/tmp/playwright-traces, or, for repo
+// SharedTraces, in tests/tmp/playwright-traces: the playwright service's
+// Trace Viewer at site, such as PlaywrightURL, which loads the trace from
+// the same server. file is the trace's path in that folder, with forward
+// slashes.
 func TraceViewerURL(site, repo, file string) string {
 	site = strings.TrimRight(site, "/")
-	trace := site + "/traces/" + url.PathEscape(repo) + "/" + url.PathEscape(file)
+	trace := site + "/traces/" + url.PathEscape(repo)
+	for _, part := range strings.Split(file, "/") {
+		trace += "/" + url.PathEscape(part)
+	}
 	return site + "/trace/index.html?trace=" + url.QueryEscape(trace)
 }
+
+// SharedTestsReadme is tests/README.md, which the playwright service's
+// mount of tests/ needs to exist.
+const SharedTestsReadme = `# Tests that span repos
+
+Put tests that drive more than one repo here, such as a Playwright suite
+that signs up in one app and checks out in another. Each repo's own tests
+stay in its repo.
+
+Save their Playwright traces to tmp/playwright-traces here, which git
+ignores: the dashboard lists them in the Traces list's shared folder, and
+the playwright service's Trace Viewer opens them. A trace is any .zip in
+that folder or up to three folders below it, so @playwright/test's
+` + "`outputDir: \"tmp/playwright-traces\"`" + ` works as is. A <name>.json next to
+<name>.zip may say how the test went:
+
+` + "```json" + `
+{"test": "Checkout across shop and api", "result": "failed",
+ "location": "checkout.spec.ts:12", "finished_at": "2026-12-07T10:00:00Z",
+ "duration": 4.2, "failure": "expected Paid"}
+` + "```" + `
+`
 
 // traceServer is the playwright service's web server on port 9323, run with
 // the Trace Viewer's folder as its argument. It serves that folder under
 // /trace/, the same Trace Viewer `playwright show-trace` serves, and each
 // repo's traces at /traces/<repo>/<file>.zip from the read-only /repos
-// mount. It is single-quoted shell, so it has no single quotes, and its $
+// mount, and those of tests that span repos at /traces/_shared/<file>.zip
+// from /tests. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
 // are doubled for compose.
 const traceServer = `node -e '
         const http = require("http"), fs = require("fs"), path = require("path");
@@ -116,8 +152,9 @@ const traceServer = `node -e '
           if (parts[0] === "trace" && parts.length > 1) {
             file = path.join(viewer, ...parts.slice(1));
             if (!file.startsWith(viewer + path.sep)) file = "";
-          } else if (parts[0] === "traces" && parts.length === 3 && name.test(parts[1]) && name.test(parts[2]) && parts[2].endsWith(".zip")) {
-            file = path.join("/repos", parts[1], "tmp", "playwright-traces", parts[2]);
+          } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 6 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
+            const dir = parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]);
+            file = path.join(dir, "tmp", "playwright-traces", ...parts.slice(2));
           } else if (url.pathname === "/trace") {
             res.writeHead(302, { location: "/trace/index.html" });
             return res.end();
@@ -350,11 +387,13 @@ playwright:
       # Stop, so the container shows as exited, when any of them does.
       wait -n
   # The repos' system tests save Playwright traces in
-  # repos/<repo>/tmp/playwright-traces, which the Trace Viewer reads here.
-  volumes: ["playwright:/root/.npm", "./repos:/repos:ro"]
+  # repos/<repo>/tmp/playwright-traces, and tests that span repos in
+  # tests/tmp/playwright-traces, which the Trace Viewer reads here.
+  volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]
   depends_on: [proxy]
 `,
 		Volumes: []string{"playwright"},
+		Files:   map[string]string{"tests/README.md": SharedTestsReadme},
 		Site:    PlaywrightSite,
 		Env: `# Playwright's browser server; a test client must match its version.
 PLAYWRIGHT_SERVER_URL=ws://playwright:3000/
@@ -529,6 +568,13 @@ func AddServices(root string, names []string) ([]string, error) {
 		log = append(log, "note    hook0 needs PostgreSQL 18 or later, and compose.yml's postgres is "+string(m[1])+"; upgrade it before starting hook0")
 	}
 
+	written, err := writeServiceFiles(root, todo)
+	for _, p := range written {
+		log = append(log, "created "+p)
+	}
+	if err != nil {
+		return log, err
+	}
 	if added, err := appendCaddySites(filepath.Join(root, "Caddyfile"), todo); err != nil {
 		return log, err
 	} else {
@@ -537,6 +583,33 @@ func AddServices(root string, names []string) ([]string, error) {
 	added, err := appendEnv(filepath.Join(root, "environments", "_shared", "base.env"), todo)
 	log = append(log, added...)
 	return log, err
+}
+
+// writeServiceFiles writes the services' Files that root lacks. It returns
+// the paths it wrote.
+func writeServiceFiles(root string, services []Service) ([]string, error) {
+	var log []string
+	for _, s := range services {
+		paths := make([]string, 0, len(s.Files))
+		for p := range s.Files {
+			paths = append(paths, p)
+		}
+		slices.Sort(paths)
+		for _, p := range paths {
+			target := filepath.Join(root, filepath.FromSlash(p))
+			if _, err := os.Lstat(target); err == nil {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return log, err
+			}
+			if err := os.WriteFile(target, []byte(s.Files[p]), 0o644); err != nil {
+				return log, err
+			}
+			log = append(log, p)
+		}
+	}
+	return log, nil
 }
 
 // oldPostgres matches a postgres image older than 18, which Hook0 can't use.

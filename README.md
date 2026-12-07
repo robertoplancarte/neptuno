@@ -226,8 +226,8 @@ option adds it to `compose.yml`, the `Caddyfile` and
 - Playwright's [Trace Viewer](https://playwright.dev/docs/trace-viewer) at
   `http://playwright.localhost/trace/`, the same one
   `playwright show-trace` serves, which opens the traces repos' system tests
-  save (see [Traces](#traces)). The container mounts `repos/` read-only to
-  serve them.
+  save (see [Traces](#traces)). The container mounts `repos/` and `tests/`
+  read-only to serve them.
 
 Inside the container every `*.localhost` name reaches the proxy: browsers
 send those names to the container's own loopback, and a small forwarder
@@ -315,8 +315,33 @@ none. The dashboard's [Traces list](#traces-list) opens them; without it, open
 `http://playwright.localhost/trace/` and drop a `.zip` on it, or run
 `npx playwright show-trace <file>`.
 
+#### Tests that span repos
+
+Tests that drive more than one repo, such as a Playwright suite that signs up
+in `shop` and checks out through `api`, belong to no one repo, so they live in
+`tests/` at the project root, which `neptuno init` makes along with the
+`playwright` service. Save their traces to `tests/tmp/playwright-traces`,
+which git ignores, and they show in the Traces list's `shared/` folder. A
+trace there is any `.zip` in that folder or up to three folders below it, so
+`@playwright/test` works with its config's `outputDir` set:
+
+```ts
+// tests/playwright.config.ts
+export default defineConfig({
+  outputDir: "tmp/playwright-traces",
+  use: { trace: "retain-on-failure" },
+});
+```
+
+Its traces are named after their folders, such as
+`checkout-across-apps-chromium`. To say more, write a `<name>.json` beside
+`<name>.zip` with what the rails stack's have: `test`, `result`
+(`passed`, `failed`, `error` or `skipped`), `location`, `finished_at`
+(RFC 3339), `duration` in seconds and `failure`.
+
 Projects that got the `playwright` service before the Trace Viewer did
-have the old service in `compose.yml` and the `Caddyfile`. To update it,
+have the old service in `compose.yml` and the `Caddyfile`, and ones that
+got it before the shared `tests/` folder can't open those traces. To update it,
 delete the `playwright` service from `compose.yml` and its site from the
 `Caddyfile`, then run `neptuno init --services playwright`.
 
@@ -648,9 +673,23 @@ When a repo uses Playwright (its container `depends_on` the `playwright`
 service, or a `run: host` repo lists it under `depends_on` in
 `neptuno.yml`), a **Traces** list appears under the volumes. It has the
 Playwright traces those repos' system tests saved (see [Traces](#traces)),
-newest first: each test's name, whether it failed or passed, its repo and
-how long ago it ran. A repo's Info tab counts its traces. Projects with no
-Playwright repo don't get the list.
+in a folder per repo, by name, with a `shared/` folder last for the [tests
+that span repos](#tests-that-span-repos):
+
+```
+▾ api/  2 traces, 1 failed
+    CheckoutTest#paying_by_card  ✗ failed  5m
+    CartTest#adding              ✓ passed  2h
+▸ shop/  4 traces
+▾ shared/  1 trace
+    checkout-across-apps-chromium  · trace  1h
+```
+
+Each folder says how many traces it has and how many failed, and lists them
+newest first: each test's name, whether it failed or passed and how long ago
+it ran. `enter` on a folder closes or opens it. A repo's Info tab counts its
+traces. Projects with no Playwright repo and no shared traces don't get the
+list.
 
 With the cursor on a trace, the right panel shows the test, its failure, the
 file it is in, the command that runs it again, and the link that opens it.
