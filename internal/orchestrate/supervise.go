@@ -300,12 +300,14 @@ func parsePanes(out string) []pane {
 // shell on the host with a note on how to run the process again. tmux runs
 // tmux commands on the pane's server.
 func PaneDied(tmux func(args ...string) ([]byte, error), root, repo, paneID, process, status string) error {
+	var notes []string
 	if out, err := tmux("capture-pane", "-p", "-J", "-S", "-200", "-t", paneID); err == nil && root != "" {
 		if err := RecordExit(root, repo, process, string(out)); err != nil {
 			return err
 		}
+		notes = ExplainExit(root, repo, process, status, string(out))
 	}
-	_, err := tmux("respawn-pane", "-k", "-t", paneID, DeadPaneCommand(repo, process, status))
+	_, err := tmux("respawn-pane", "-k", "-t", paneID, DeadPaneCommand(repo, process, status, notes...))
 	return err
 }
 

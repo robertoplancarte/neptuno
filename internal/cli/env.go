@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -11,6 +12,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/env"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -115,11 +117,11 @@ func newEnvShowCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			st, err := state.Load(p.Root)
+			if err != nil {
+				return err
+			}
 			if config == "" {
-				st, err := state.Load(p.Root)
-				if err != nil {
-					return err
-				}
 				config = st.EnvFor(repo, p.Config.DefaultEnv)
 			}
 			vars, err := env.Resolver{Dir: p.Path("environments")}.Resolve(repo, config, extra)
@@ -132,8 +134,17 @@ func newEnvShowCommand() *cobra.Command {
 			for _, v := range vars {
 				width = max(width, len(v.Key)+len(v.Value)+1)
 			}
+			var placeholders []string
 			for _, v := range vars {
-				fmt.Fprintf(out, "%-*s  # %s\n", width, v.Key+"="+v.Value, v.Source)
+				note := v.Source
+				if isPlaceholder(st, v) {
+					note += " (placeholder)"
+					placeholders = append(placeholders, v.Key)
+				}
+				fmt.Fprintf(out, "%-*s  # %s\n", width, v.Key+"="+v.Value, note)
+			}
+			if len(placeholders) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "%d placeholder secret(s): %s. Fill them in with `neptuno secrets %s`.\n", len(placeholders), strings.Join(placeholders, ", "), repo)
 			}
 			return nil
 		},
@@ -141,6 +152,16 @@ func newEnvShowCommand() *cobra.Command {
 	cmd.Flags().StringVar(&config, "config", "", "configuration to resolve instead of the active one")
 	cmd.Flags().StringArrayVar(&set, "set", nil, "add KEY=value on top, as neptuno up --set would")
 	return cmd
+}
+
+// isPlaceholder reports whether v, from a personal *.local.env, holds a
+// placeholder `neptuno secrets` wrote.
+func isPlaceholder(st state.State, v env.Var) bool {
+	if !strings.HasSuffix(v.Source, ".local.env") {
+		return false
+	}
+	listed := slices.Contains(st.PlaceholderSecrets[v.Source], v.Key)
+	return secrets.IsPlaceholder(secrets.Key{Name: v.Key, Optional: true}, v.Value, listed)
 }
 
 // newHostExecCommand backs host-mode Procfiles: neptuno runs it with the

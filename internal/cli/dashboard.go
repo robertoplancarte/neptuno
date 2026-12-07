@@ -14,6 +14,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/mcp"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/stacks"
 	"github.com/robertoplancarte/neptuno/internal/tui"
 	"github.com/spf13/cobra"
@@ -31,6 +32,13 @@ func runDashboard(cmd *cobra.Command) error {
 	}
 	if err != nil {
 		return err
+	}
+	// In a fresh clone, fill in the *.local.env files the project's
+	// examples describe before anything starts.
+	if firstRun(o.Project) {
+		if err := fillSecrets(cmd, o.Project, nil, nil, false); err != nil && !errors.Is(err, secrets.ErrCancelled) {
+			return err
+		}
 	}
 	if !isTerminal() {
 		fmt.Fprint(cmd.OutOrStdout(), tui.RenderStatus(o.Status()))

@@ -180,12 +180,18 @@ func RunProc(opts ProcRunOptions) error {
 			command, run = req.Command, req.Run
 			continue
 		}
+		output := ""
 		if opts.Capture != nil {
-			if err := RecordExit(opts.Root, opts.Repo, opts.Name, opts.Capture()); err != nil {
+			output = opts.Capture()
+			if err := RecordExit(opts.Root, opts.Repo, opts.Name, output); err != nil {
 				fmt.Fprintf(opts.Stderr, "neptuno: %v\n", err)
 			}
 		}
-		fmt.Fprintf(opts.Stdout, "\n%s\n\n", exitNote(opts.Repo, opts.Name, fmt.Sprint(code)))
+		fmt.Fprintln(opts.Stdout)
+		for _, hint := range ExplainExit(opts.Root, opts.Repo, opts.Name, fmt.Sprint(code), output) {
+			fmt.Fprintln(opts.Stdout, hint)
+		}
+		fmt.Fprintf(opts.Stdout, "%s\n\n", exitNote(opts.Repo, opts.Name, fmt.Sprint(code)))
 		if _, err := runForeground(opts, tty, sigs, run, ProcExited, code, opts.Shell); err != nil {
 			return err
 		}
