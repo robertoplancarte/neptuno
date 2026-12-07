@@ -575,7 +575,16 @@ to a plain list.
 | `c` | move to Claude Code, in the pane below the dashboard |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
 | `n` | add a repo (see below) |
+| `/` | search the focused list, as in vim (see below) |
 | `q` | quit |
+
+Each list is sorted by name. `/` opens a search prompt at the bottom for the
+focused list, and the cursor jumps to the first matching name as you type;
+`enter` keeps the search and `esc` cancels it. While a search is on, `n` and
+`N` move to the next and previous match, wrapping around the list, and `esc`
+ends it (so `n` adds a repo again). A lowercase search ignores case and one
+with a capital letter doesn't, like vim's `smartcase`; `enter` on an empty
+prompt repeats the last search. Moving to another list ends the search.
 
 A repo's envs are the `<name>.env` files in `environments/_shared` and
 `environments/<repo>` (not `base.env` or `*.local.env`), plus the default.
