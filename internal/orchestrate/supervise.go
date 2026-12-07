@@ -69,12 +69,12 @@ var signalGroup = func(pid int, sig syscall.Signal) error {
 }
 
 // supervisor is the orchestrator's Supervisor: the one it was given, or
-// tmux.
+// the multiplexer's.
 func (o *Orchestrator) supervisor() Supervisor {
 	if o.Supervisor != nil {
 		return o.Supervisor
 	}
-	return tmuxSupervisor{o}
+	return o.Mux().Supervisor()
 }
 
 // tmux user options neptuno sets on each process's pane, which the

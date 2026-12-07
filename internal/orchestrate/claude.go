@@ -3,7 +3,6 @@ package orchestrate
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/robertoplancarte/neptuno/internal/procfile"
 )
@@ -27,8 +26,9 @@ type ClaudeOptions struct {
 // their containers with neptuno exec, so nothing about Claude lives in the
 // containers.
 func (o *Orchestrator) Claude(opts ClaudeOptions) error {
-	if o.Runner.LookPath("tmux") != nil {
-		return errors.New("tmux not found on PATH")
+	mux := o.Mux()
+	if o.Runner.LookPath(mux.Name()) != nil {
+		return fmt.Errorf("%s not found on PATH", mux.Name())
 	}
 	if o.Runner.LookPath("claude") != nil {
 		return errors.New("claude not found on PATH; install Claude Code from https://claude.com/claude-code")
@@ -50,8 +50,7 @@ func (o *Orchestrator) Claude(opts ClaudeOptions) error {
 	} else if len(opts.Args) > 0 {
 		fmt.Fprintln(o.Log, "Claude Code is already open below the dashboard, so the arguments for claude were not used.")
 	}
-	_ = o.Runner.Run(o.Project.Root, "tmux", "select-window", "-t", o.target(DashboardWindow))
-	_ = o.Runner.Run(o.Project.Root, "tmux", "select-pane", "-t", pane)
+	_ = mux.Select(DashboardWindow, pane)
 	if opts.Detach {
 		return nil
 	}
@@ -61,18 +60,7 @@ func (o *Orchestrator) Claude(opts ClaudeOptions) error {
 // claudePane is the ID of the Claude Code pane in the dashboard window, or
 // "" when it has none.
 func (o *Orchestrator) claudePane() string {
-	out, err := o.Runner.Output(o.Project.Root, "tmux", "list-panes", "-t", o.target(DashboardWindow),
-		"-F", "#{pane_id}"+paneSep+"#{pane_start_command}")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(out, "\n") {
-		id, command, _ := strings.Cut(line, paneSep)
-		if strings.Contains(command, strings.TrimSpace(claudeMark)) {
-			return id
-		}
-	}
-	return ""
+	return o.Mux().ClaudePane()
 }
 
 // claudeCommand runs Claude Code in the dashboard's pane, keeping the pane

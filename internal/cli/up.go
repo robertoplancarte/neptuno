@@ -231,3 +231,29 @@ func newPaneDiedCommand() *cobra.Command {
 		},
 	}
 }
+
+// newProcRunCommand runs one Procfile line in a Rex block: see
+// orchestrate.RunProc.
+func newProcRunCommand() *cobra.Command {
+	var opts orchestrate.ProcRunOptions
+	cmd := &cobra.Command{
+		Use:    orchestrate.ProcRunCommand + " --root <root> --repo <repo> --name <process> --run <run> -- <command>",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts.Command = args[0]
+			if block := os.Getenv("REX_BLOCK"); block != "" {
+				opts.Capture = func() string {
+					out, _ := exec.Command("rex", "capture", "-b", block, "--trim").Output()
+					return string(out)
+				}
+			}
+			return orchestrate.RunProc(opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.Root, "root", "", "the project root")
+	cmd.Flags().StringVar(&opts.Repo, "repo", "", "the repo")
+	cmd.Flags().StringVar(&opts.Name, "name", "", "the process's name in the Procfile")
+	cmd.Flags().StringVar(&opts.Run, "run", "", "the run it belongs to")
+	return cmd
+}
