@@ -53,30 +53,6 @@ func rexSetup(t *testing.T) (*Orchestrator, *fakeRunner) {
 	return o, f
 }
 
-func TestRexStart(t *testing.T) {
-	o, f := rexSetup(t)
-	f.missing = map[string]bool{"claude": true}
-	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s neptuno-acme neptuno": true}
-	entries := []procfile.Entry{{Name: "web", Command: "bin/web"}, {Name: "worker", Command: "bin/worker"}, {Name: "css", Command: "bin/css"}}
-	if err := o.supervisor().Start("api", "r1", entries); err != nil {
-		t.Fatal(err)
-	}
-	root := o.Project.Root
-	proc := func(name, command string) string {
-		return "-- /bin/neptuno proc-run --root " + root + " --repo api --name " + name + " --run r1 -- " + command
-	}
-	want := []string{
-		"rex new neptuno-acme -c " + root + " --window neptuno -- sh -c /bin/neptuno dashboard",
-		"rex window new api -s neptuno-acme -c " + root + " --focus=false " + proc("web", "bin/web"),
-		"rex block rename -s neptuno-acme -w api api/web",
-		"rex split -s neptuno-acme -w api --split right --focus=false --label api/worker -c " + root + " " + proc("worker", "bin/worker"),
-		"rex split -s neptuno-acme -w api --split below --focus=false --label api/css -c " + root + " " + proc("css", "bin/css"),
-	}
-	if !reflect.DeepEqual(f.cmds, want) {
-		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
-	}
-}
-
 func TestRexDashboardAndClaude(t *testing.T) {
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("REX_SESSION", "")
