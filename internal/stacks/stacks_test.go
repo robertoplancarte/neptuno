@@ -277,7 +277,7 @@ func TestRailsOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	gen, _ := s.GenerateCommand(data)
-	if !strings.Contains(gen, "--skip-thruster --css=tailwind) && (sed -i") {
+	if !strings.Contains(gen, "--skip-thruster --css=tailwind) && (sed -i.bak") {
 		t.Errorf("default generate = %s", gen)
 	}
 	if got := strings.Join(s.ServicesFor(data), ","); got != "postgres,valkey,s3,mailpit" {

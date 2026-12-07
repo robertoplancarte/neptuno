@@ -45,8 +45,15 @@ func TestTmuxSupervisor(t *testing.T) {
 		t.Skip("builds neptuno and runs tmux")
 	}
 	tmp := t.TempDir()
+	// tmux's socket goes under TMUX_TMPDIR, and a socket path can be at
+	// most 104 bytes on macOS, which t.TempDir() under /var/folders exceeds.
+	sockDir, err := os.MkdirTemp("/tmp", "nt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
 	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_TMPDIR", tmp)
+	t.Setenv("TMUX_TMPDIR", sockDir)
 	t.Cleanup(func() { _ = exec.Command("tmux", "kill-server").Run() })
 	oldPoll := pollInterval
 	pollInterval = 50 * time.Millisecond
