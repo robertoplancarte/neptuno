@@ -61,7 +61,25 @@ func alive(t *testing.T, record string) bool {
 		t.Fatal(err)
 	}
 	pid, _ := strconv.Atoi(strings.Fields(string(b))[0])
-	return syscall.Kill(-pid, 0) == nil
+	return groupAlive(pid)
+}
+
+// groupAlive reports whether the process group led by pid has a member
+// that is not a zombie: one whose parent has yet to reap it has stopped.
+func groupAlive(pid int) bool {
+	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
+	for _, f := range stats {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		s := string(b)
+		fields := strings.Fields(s[strings.LastIndex(s, ")")+1:])
+		if len(fields) > 2 && fields[2] == strconv.Itoa(pid) && fields[0] != "Z" {
+			return true
+		}
+	}
+	return false
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -128,7 +146,7 @@ func TestExecStopsGroupOnHangup(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("Exec did not return after SIGHUP")
 	}
-	if syscall.Kill(-pid, 0) == nil {
+	if groupAlive(pid) {
 		t.Error("the command's process group survived")
 	}
 }
@@ -155,7 +173,7 @@ func TestExecStopsGroupWithoutWatchdog(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("Exec did not return after SIGHUP")
 	}
-	if syscall.Kill(-pid, 0) == nil {
+	if groupAlive(pid) {
 		t.Error("the command's process group survived")
 	}
 }
@@ -261,4 +279,36 @@ func TestProbeFindsPortHolder(t *testing.T) {
 	if h, ok := ParseProbe(""); ok {
 		t.Errorf("empty probe = %+v, want nothing", h)
 	}
+}
+
+// TestAliveIgnoresZombies checks that a process group whose only member
+// has exited, but whose parent has not reaped it, counts as stopped, as in
+// a container whose PID 1 doesn't reap.
+func TestAliveIgnoresZombies(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "read _")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := strconv.Itoa(cmd.Process.Pid)
+	check := func() bool {
+		return exec.Command("sh", "-c", aliveFunc+"neptuno_alive "+pid).Run() == nil
+	}
+	if !check() {
+		t.Fatal("a running group is not alive")
+	}
+	in.Close() // it exits; not waiting for it leaves a zombie
+	waitFor(t, "the zombie", func() bool {
+		b, _ := os.ReadFile("/proc/" + pid + "/stat")
+		s := string(b)
+		return len(s) > 0 && strings.Fields(s[strings.LastIndex(s, ")")+1:])[0] == "Z"
+	})
+	if check() {
+		t.Error("a group of zombies is alive")
+	}
+	_ = cmd.Wait()
 }

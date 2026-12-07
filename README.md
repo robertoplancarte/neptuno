@@ -454,6 +454,12 @@ Both only signal process groups they recorded, and check that the recorded
 process is still the same one, so PID 1, the entrypoint and anything you start
 yourself with `docker compose exec` are never touched.
 
+A repo's container runs `sleep infinity` while Neptuno execs the real
+processes, and `sleep` never reaps the processes that exit, so `neptuno add`
+gives each repo service `init: true`: Docker's init runs as PID 1 and reaps
+them. Without it they stay as zombies, which Neptuno doesn't count as
+running, and `neptuno up` warns about a repo service that lacks it.
+
 What Neptuno can't clean up safely, it explains. When a process exits because
 its port was taken (`Address already in use`) or Rails says `A server is
 already running`, `neptuno status` and the dashboard say which process holds it

@@ -38,6 +38,7 @@ services:
     working_dir: /app
     volumes: ["./repos/api:/app"]
     env_file: .neptuno/env/api.env
+    init: true                 # reaps the processes that exit
     command: sleep infinity    # neptuno execs the real processes
     depends_on: [postgres, s3]
 
