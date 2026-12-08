@@ -326,7 +326,7 @@ func (s rexSupervisor) Start(repo, run string, entries []procfile.Entry) error {
 	}
 	clearProcStates(o.Project.Root, repo)
 	first := entries[0]
-	args := append([]string{"window", "new", repo, "-s", r.session(), "-c", o.Project.Root, "--focus=false"}, s.procCommand(repo, run, first)...)
+	args := append([]string{"window", "new", repo, "-s", r.session(), "-c", o.Project.Path("repos", repo), "--focus=false"}, s.procCommand(repo, run, first)...)
 	if err := r.run(args...); err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func (s rexSupervisor) split(repo, run string, entries []procfile.Entry) error {
 			dir = "right"
 		}
 		args := append([]string{"split", "-s", r.session(), "-w", repo, "--split", dir, "--focus=false",
-			"--label", blockLabel(repo, e.Name), "-c", r.o.Project.Root}, s.procCommand(repo, run, e)...)
+			"--label", blockLabel(repo, e.Name), "-c", r.o.Project.Path("repos", repo)}, s.procCommand(repo, run, e)...)
 		if err := r.run(args...); err != nil {
 			return err
 		}

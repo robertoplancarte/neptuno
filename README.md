@@ -476,7 +476,8 @@ window runs the dashboard with Claude Code in a block labelled `claude` below
 it, and each repo gets a window with a block per process, labelled
 `<repo>/<process>`. Rex has no terminal client to attach with, so `neptuno`
 outside Rex starts the session and tells you to open it from Rex's session
-picker. Each process runs through `neptuno proc-run`, which works like a tmux
+picker. Process panes start in `repos/<repo>`, so a pane you split off one opens
+there too. Each process runs through `neptuno proc-run`, which works like a tmux
 pane does: Ctrl-C stops the process and leaves a shell with a note on how to run
 it again, and `neptuno restart` runs the process again in the same block. It
 records each process's state under `.neptuno/run/<repo>.procs/`, which is where
