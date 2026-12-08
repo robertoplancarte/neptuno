@@ -57,7 +57,8 @@ func newMCPCommand() *cobra.Command {
 			"Also writes the project's AGENTS.md, CLAUDE.md, .claude/settings.json,\n" +
 			".claude/skills and a subagent per repo in .claude/agents, which tell coding\n" +
 			"agents how to work in the project, where any is missing. Files you have\n" +
-			"already are left alone.",
+			"already are left alone. Then does what `neptuno claude sync` does: brings\n" +
+			"the repos' subagents up to date and wraps the repos' own slash commands.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o, err := loadOrchestrator(cmd)

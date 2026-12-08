@@ -2,6 +2,7 @@
 name: {{.Name}}
 description: Works in the {{.Name}} repo of the {{.Project}} Neptuno project, in repos/{{.Name}}. It edits the repo's code there and runs its tests, generators, migrations and consoles {{if .Host}}in repos/{{.Name}} on this machine{{else}}in the {{.Name}} container with `neptuno exec {{.Name}}`{{end}}. Use it for any task inside {{.Name}}; for work across repos, give each repo's part to that repo's subagent, in parallel.
 ---
+<!-- {{.Marker}} -->
 
 You own the `{{.Name}}` repo of this Neptuno project. Its code is in
 `repos/{{.Name}}`, a git repo of its own. You run on the host, in the
@@ -44,6 +45,34 @@ project folder, so you read and edit the files there directly.
 - The project's MCP servers, such as database, mail and webhook tools, are
   available to you as they are to the main session.
 - Don't commit or push unless the task says to.
+{{- if or .Skills .Agents}}
+
+## {{.Name}}'s own skills and agents
+
+{{.Name}} ships Claude Code content in `repos/{{.Name}}/.claude/`. When a
+task matches one of these, read its file and follow it. A subagent can't
+start other subagents, so follow an agent's instructions yourself, inline.
+{{- if .Skills}}
+
+Skills:
+{{range .Skills}}
+- `{{.Name}}`: {{.Description}} (`{{.Path}}`)
+{{- end}}
+{{- end}}
+{{- if .Agents}}
+
+Agents:
+{{range .Agents}}
+- `{{.Name}}`: {{.Description}} (`{{.Path}}`)
+{{- end}}
+{{- end}}
+{{- end}}
+{{- if .Commands}}
+
+The project root has a `/{{.Name}}-<command>` for each of the repo's
+commands in `repos/{{.Name}}/.claude/commands/`. Such a command hands you the
+command's file to follow, with its arguments.
+{{- end}}
 
 ## Report
 

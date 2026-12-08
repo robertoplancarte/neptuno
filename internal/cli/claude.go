@@ -40,5 +40,29 @@ func newClaudeCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "select the pane without attaching to the session")
+	cmd.AddCommand(&cobra.Command{
+		Use:   "sync",
+		Short: "Bring the repos' subagents and slash commands up to date",
+		Long: "Writes a subagent per repo in .claude/agents, listing the skills and agents\n" +
+			"the repo ships in repos/<repo>/.claude, and a wrapper per command the repo\n" +
+			"ships in repos/<repo>/.claude/commands, as .claude/commands/<repo>-<cmd>.md,\n" +
+			"which hands the command to the repo's subagent. Removes wrappers whose\n" +
+			"command is gone. Files you edited are left alone.\n\n" +
+			"`neptuno up`, `neptuno add` and `neptuno mcp sync` do the same. Run this after\n" +
+			"a repo adds or removes commands, such as after `bin/rails hyperdrive:sync`\n" +
+			"or `bundle install`, without restarting anything.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			o, err := loadOrchestrator(cmd)
+			if err != nil {
+				return err
+			}
+			changed, err := o.SyncClaude()
+			if err == nil && !changed {
+				fmt.Fprintln(cmd.ErrOrStderr(), "The repos' subagents and commands are up to date.")
+			}
+			return err
+		},
+	})
 	return cmd
 }
