@@ -274,3 +274,39 @@ func TestRunProc(t *testing.T) {
 		t.Errorf("after stop: %+v", list)
 	}
 }
+
+func TestRexTakeOverTerminal(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_BLOCK", "block:1")
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s icy-spire neptuno": true, "rex block inspect -s icy-spire claude": true}
+	f.rexSession = `{"session_id":"session:9","label":"icy-spire"}`
+	f.rexWindow = "first"
+	here, err := o.TakeOverTerminal()
+	if err != nil || !here {
+		t.Fatalf("here = %v, %v", here, err)
+	}
+	want := []string{
+		"rex window rename -s icy-spire window:7 neptuno",
+		"rex split -s icy-spire -w neptuno --split below --ratio 50 --focus=false --label claude -c " + o.Project.Root + " -- sh -c " + claudeCommand(nil),
+	}
+	if !reflect.DeepEqual(f.cmds, want) {
+		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+	if (rexMux{o}).savedSession() != "icy-spire" {
+		t.Error("did not remember the session")
+	}
+}
+
+func TestRexTakeOverTerminalWithDashboardElsewhere(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_BLOCK", "block:1")
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true}
+	f.rexSession = `{"session_id":"session:9","label":"icy-spire"}`
+	f.rexWindow = "first"
+	if here, err := o.TakeOverTerminal(); err != nil || here {
+		t.Errorf("here = %v, %v; want the dashboard window there to be used", here, err)
+	}
+	if len(f.cmds) != 0 {
+		t.Errorf("commands: %v", f.cmds)
+	}
+}

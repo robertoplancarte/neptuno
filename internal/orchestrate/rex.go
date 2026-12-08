@@ -107,6 +107,76 @@ func (r rexMux) currentSession() string {
 	return current
 }
 
+// remember saves a session neptuno took over, for neptuno run from
+// elsewhere to find it.
+func (r rexMux) remember(session string) error {
+	if !r.adopted(session) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(r.rexSessionFile()), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(r.rexSessionFile(), []byte(session+"\n"), 0o644)
+}
+
+// currentWindow is the ID and label of the Rex window of the block neptuno
+// runs in, from REX_BLOCK.
+func (r rexMux) currentWindow(session string) (id, label string) {
+	block := os.Getenv("REX_BLOCK")
+	if block == "" {
+		return "", ""
+	}
+	out, err := r.o.Runner.Output(r.o.Project.Root, "rex", "block", "inspect", block, "--json")
+	if err != nil {
+		return "", ""
+	}
+	var b struct {
+		Block struct {
+			WindowID string `json:"window_id"`
+		} `json:"block"`
+	}
+	if json.Unmarshal([]byte(out), &b) != nil || b.Block.WindowID == "" {
+		return "", ""
+	}
+	out, err = r.o.Runner.Output(r.o.Project.Root, "rex", "window", "inspect", "-s", session, b.Block.WindowID, "--json")
+	if err != nil {
+		return b.Block.WindowID, ""
+	}
+	var w struct {
+		Label string `json:"label"`
+	}
+	_ = json.Unmarshal([]byte(out), &w)
+	return b.Block.WindowID, w.Label
+}
+
+// TakeOverTerminal makes the Rex window neptuno runs in the dashboard
+// window, when neptuno runs in the project's session and that has no
+// dashboard window elsewhere: it names the window after the dashboard and
+// reports true, for the dashboard to run right here.
+func (r rexMux) TakeOverTerminal() (bool, error) {
+	if !insideRex() || os.Getenv("REX_BLOCK") == "" {
+		return false, nil
+	}
+	session := r.session()
+	if r.currentSession() != session {
+		return false, nil
+	}
+	id, label := r.currentWindow(session)
+	if id == "" {
+		return false, nil
+	}
+	if label == DashboardWindow {
+		return true, nil
+	}
+	if r.check("window", "inspect", "-s", session, DashboardWindow) {
+		return false, nil
+	}
+	if err := r.remember(session); err != nil {
+		return false, err
+	}
+	return true, r.run("window", "rename", "-s", session, id, DashboardWindow)
+}
+
 // adopted reports whether the project runs in a session neptuno took over
 // rather than one of its own.
 func (r rexMux) adopted(session string) bool { return session != r.o.SessionName() }
@@ -165,13 +235,8 @@ func (r rexMux) NewDashboardWindow(command string) error {
 	if !r.HasSession() {
 		return r.run("new", session, "-c", root, "--window", DashboardWindow, "--", "sh", "-c", command)
 	}
-	if r.adopted(session) {
-		if err := os.MkdirAll(filepath.Dir(r.rexSessionFile()), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(r.rexSessionFile(), []byte(session+"\n"), 0o644); err != nil {
-			return err
-		}
+	if err := r.remember(session); err != nil {
+		return err
 	}
 	return r.run("window", "new", DashboardWindow, "-s", session, "-c", root, "--focus=false", "--", "sh", "-c", command)
 }
