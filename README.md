@@ -466,7 +466,11 @@ multiplexer built in. Neptuno uses Rex when you run it in a Rex terminal, tmux
 when you run it in tmux, and otherwise the first of tmux and Rex that is
 installed. Set `NEPTUNO_MUX=rex` (or `tmux`) to choose.
 
-In Rex, the session is called `neptuno-<project>` as in tmux. Its `neptuno`
+In Rex, the session is called `neptuno-<project>` as in tmux, except that
+`neptuno` started from a Rex terminal takes over that terminal's session: it adds
+its windows there and remembers the session in `.neptuno/run/rex-session`, and
+`neptuno down` closes its windows but leaves the session. (A project already
+running in a `neptuno-<project>` session stays there.) Its `neptuno`
 window runs the dashboard with Claude Code in a block labelled `claude` below
 it, and each repo gets a window with a block per process, labelled
 `<repo>/<process>`. Rex has no terminal client to attach with, so `neptuno`

@@ -47,10 +47,53 @@ func TestChooseMux(t *testing.T) {
 
 func rexSetup(t *testing.T) (*Orchestrator, *fakeRunner) {
 	t.Helper()
+	t.Setenv("REX_SESSION", "")
+	t.Setenv("REX_BLOCK", "")
 	o, f := setup(t)
 	o.Supervisor = nil
 	o.Multiplexer = rexMux{o}
 	return o, f
+}
+
+func TestRexTakesOverCurrentSession(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_SESSION", "work")
+	t.Setenv("REX_BLOCK", "block:1")
+	f.missing = map[string]bool{"claude": true}
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s work neptuno": true}
+	if err := o.ensureDashboard(); err != nil {
+		t.Fatal(err)
+	}
+	root := o.Project.Root
+	want := []string{"rex window new neptuno -s work -c " + root + " --focus=false -- sh -c /bin/neptuno dashboard"}
+	if !reflect.DeepEqual(f.cmds, want) {
+		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+	// Run from outside Rex, neptuno finds the session it took over.
+	t.Setenv("REX_SESSION", "")
+	r := rexMux{o}
+	if got := r.session(); got != "work" {
+		t.Errorf("session = %q", got)
+	}
+	f.cmds = nil
+	if err := r.KillSession(); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"rex window close -s work neptuno"}
+	if !reflect.DeepEqual(f.cmds, want) {
+		t.Errorf("down: %v, want %v", f.cmds, want)
+	}
+	if r.savedSession() != "" || r.session() != "neptuno-acme" {
+		t.Errorf("still remembers %q", r.savedSession())
+	}
+}
+
+func TestRexKeepsOwnSession(t *testing.T) {
+	o, _ := rexSetup(t)
+	t.Setenv("REX_SESSION", "work")
+	if got := (rexMux{o}).session(); got != "neptuno-acme" {
+		t.Errorf("session = %q, want the project's own, which exists", got)
+	}
 }
 
 func TestRexStart(t *testing.T) {
