@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,7 +35,64 @@ func (r rexMux) check(args ...string) bool {
 	return r.o.Runner.Check(r.o.Project.Root, "rex", args...)
 }
 
-func (r rexMux) session() string { return r.o.SessionName() }
+// session is the Rex session that holds the project's windows. Started
+// from a Rex terminal, neptuno takes over that terminal's session instead
+// of opening one of its own, and remembers it in .neptuno/run/rex-session
+// for neptuno run from elsewhere. A project already running in a session
+// named after it (SessionName) stays there.
+func (r rexMux) session() string {
+	own := r.o.SessionName()
+	if saved := r.savedSession(); saved != "" && saved != own && r.check("session", "inspect", saved) {
+		return saved
+	}
+	if current := r.currentSession(); current != "" && current != own && !r.check("session", "inspect", own) {
+		return current
+	}
+	return own
+}
+
+// rexSessionFile remembers the session neptuno took over.
+func (r rexMux) rexSessionFile() string {
+	return r.o.Project.Path(".neptuno", "run", "rex-session")
+}
+
+func (r rexMux) savedSession() string {
+	b, err := os.ReadFile(r.rexSessionFile())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// currentSession is the label of the Rex session neptuno runs in, from
+// REX_SESSION, or "" outside Rex.
+func (r rexMux) currentSession() string {
+	current := os.Getenv("REX_SESSION")
+	if !strings.HasPrefix(current, "session:") {
+		return current
+	}
+	out, err := r.o.Runner.Output(r.o.Project.Root, "rex", "ls", "--json")
+	if err != nil {
+		return current
+	}
+	var ls struct {
+		Sessions []struct {
+			ID    string `json:"session_id"`
+			Label string `json:"label"`
+		} `json:"sessions"`
+	}
+	_ = json.Unmarshal([]byte(out), &ls)
+	for _, s := range ls.Sessions {
+		if s.ID == current && s.Label != "" {
+			return s.Label
+		}
+	}
+	return current
+}
+
+// adopted reports whether the project runs in a session neptuno took over
+// rather than one of its own.
+func (r rexMux) adopted(session string) bool { return session != r.o.SessionName() }
 
 func (rexMux) Name() string { return "rex" }
 
@@ -85,10 +144,19 @@ func jsonLabels(v any) []string {
 
 func (r rexMux) NewDashboardWindow(command string) error {
 	root := r.o.Project.Root
+	session := r.session()
 	if !r.HasSession() {
-		return r.run("new", r.session(), "-c", root, "--window", DashboardWindow, "--", "sh", "-c", command)
+		return r.run("new", session, "-c", root, "--window", DashboardWindow, "--", "sh", "-c", command)
 	}
-	return r.run("window", "new", DashboardWindow, "-s", r.session(), "-c", root, "--focus=false", "--", "sh", "-c", command)
+	if r.adopted(session) {
+		if err := os.MkdirAll(filepath.Dir(r.rexSessionFile()), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(r.rexSessionFile(), []byte(session+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return r.run("window", "new", DashboardWindow, "-s", session, "-c", root, "--focus=false", "--", "sh", "-c", command)
 }
 
 // claudeBlock labels the Claude Code block below the dashboard.
@@ -118,9 +186,24 @@ func (r rexMux) KillWindow(name string) error {
 	return r.run("window", "close", "-s", r.session(), name)
 }
 
-func (r rexMux) KillSession() error { return r.run("kill", r.session()) }
+// KillSession ends the project's session, or in a session neptuno took
+// over, closes the dashboard window and leaves the rest.
+func (r rexMux) KillSession() error {
+	session := r.session()
+	if !r.adopted(session) {
+		return r.run("kill", session)
+	}
+	_ = os.Remove(r.rexSessionFile())
+	if r.check("window", "inspect", "-s", session, DashboardWindow) {
+		return r.run("window", "close", "-s", session, DashboardWindow)
+	}
+	return nil
+}
 
 func (r rexMux) Attach() error {
+	if insideRex() && r.currentSession() == r.session() {
+		return nil // already there, with the dashboard window focused
+	}
 	fmt.Fprintln(r.o.Log, r.AttachHint())
 	return nil
 }
