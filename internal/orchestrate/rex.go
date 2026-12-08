@@ -64,15 +64,10 @@ func (r rexMux) savedSession() string {
 	return strings.TrimSpace(string(b))
 }
 
-// currentSession is the label of the Rex session neptuno runs in, or ""
-// outside Rex. It comes from REX_SESSION when set; Rex terminals set only
-// REX_BLOCK and REX_SERVER, so otherwise `rex whoami` says which session
-// the block is in.
+// currentSession is the label of the Rex session neptuno runs in, from
+// REX_SESSION, or "" outside Rex.
 func (r rexMux) currentSession() string {
 	current := os.Getenv("REX_SESSION")
-	if current == "" && os.Getenv("REX_BLOCK") != "" {
-		current = r.whoamiSession()
-	}
 	if !strings.HasPrefix(current, "session:") {
 		return current
 	}
@@ -93,49 +88,6 @@ func (r rexMux) currentSession() string {
 		}
 	}
 	return current
-}
-
-// whoamiSession is the ID of the session `rex whoami --json` reports for
-// this terminal's block, or "".
-func (r rexMux) whoamiSession() string {
-	out, err := r.o.Runner.Output(r.o.Project.Root, "rex", "whoami", "--json")
-	if err != nil {
-		return ""
-	}
-	var v any
-	if json.Unmarshal([]byte(out), &v) != nil {
-		return ""
-	}
-	return firstSessionID(v)
-}
-
-// firstSessionID finds the first session ID (session:<uuid>) in v, however
-// Rex nests it.
-func firstSessionID(v any) string {
-	switch v := v.(type) {
-	case string:
-		if strings.HasPrefix(v, "session:") {
-			return v
-		}
-	case map[string]any:
-		for _, k := range []string{"session_id", "session"} {
-			if id := firstSessionID(v[k]); id != "" {
-				return id
-			}
-		}
-		for _, child := range v {
-			if id := firstSessionID(child); id != "" {
-				return id
-			}
-		}
-	case []any:
-		for _, child := range v {
-			if id := firstSessionID(child); id != "" {
-				return id
-			}
-		}
-	}
-	return ""
 }
 
 // adopted reports whether the project runs in a session neptuno took over
