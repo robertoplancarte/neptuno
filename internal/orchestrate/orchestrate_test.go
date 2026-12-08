@@ -19,9 +19,7 @@ import (
 // fakeRunner records commands and pretends tmux sessions and overmind
 // daemons exist once created.
 type fakeRunner struct {
-	cmds []string
-	// outputs maps a whole command line to what Output returns for it.
-	outputs  map[string]string
+	cmds     []string
 	sessions bool
 	windows  map[string]bool
 	// overminds holds the sockets of running overmind daemons.
@@ -120,9 +118,6 @@ func (f *fakeRunner) Check(dir, name string, args ...string) bool {
 }
 
 func (f *fakeRunner) Output(dir, name string, args ...string) (string, error) {
-	if out, ok := f.outputs[name+" "+strings.Join(args, " ")]; ok {
-		return out, nil
-	}
 	if name == "overmind" && args[0] == "start" {
 		f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
 		for i, a := range args {
