@@ -2,6 +2,7 @@ package scaffold
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,8 +87,16 @@ func TestPlaywrightIsOptIn(t *testing.T) {
 		t.Errorf("a new project got playwright without asking: %v", have)
 	}
 
-	if _, err := AddServices(dir, []string{"playwright"}); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "tests")); err == nil {
+		t.Error("a project without playwright got tests/")
+	}
+	log, err := AddServices(dir, []string{"playwright"})
+	if err != nil {
 		t.Fatal(err)
+	}
+	// The service mounts tests/, so it must exist.
+	if !slices.Contains(log, "created tests/README.md") || !strings.Contains(read(t, filepath.Join(dir, "tests/README.md")), "tmp/playwright-traces") {
+		t.Errorf("AddServices did not make tests/: %q", log)
 	}
 	compose := read(t, filepath.Join(dir, "compose.yml"))
 	for _, want := range []string{
@@ -97,7 +106,7 @@ func TestPlaywrightIsOptIn(t *testing.T) {
 		`"$$pw" run-server --host 0.0.0.0 --port 3000 &`,
 		`net.connect(80, "proxy")`,
 		`}).listen(9323, "0.0.0.0");' "$$(dirname "$$pw")/../playwright-core/lib/vite/traceViewer" &`,
-		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro"]`,
+		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]`,
 		"\n  playwright:\n",
 	} {
 		if !strings.Contains(compose, want) {
@@ -109,5 +118,32 @@ func TestPlaywrightIsOptIn(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(dir, "environments/_shared/base.env")); !strings.Contains(got, "PLAYWRIGHT_SERVER_URL=ws://playwright:3000/") {
 		t.Errorf("base.env:\n%s", got)
+	}
+}
+
+func TestInitWithPlaywrightMakesTests(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "acme")
+	created, err := Init(Options{Name: "acme", Dir: dir, Services: []string{"playwright"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(created, "tests/README.md") {
+		t.Errorf("created %q", created)
+	}
+	if got := read(t, filepath.Join(dir, ".gitignore")); !strings.Contains(got, "/tests/tmp/") {
+		t.Errorf(".gitignore:\n%s", got)
+	}
+}
+
+func TestTraceViewerURL(t *testing.T) {
+	for _, tc := range []struct{ repo, file, want string }{
+		{"shop", "CheckoutTest_test_paying.zip", "http://playwright.localhost/traces/shop/CheckoutTest_test_paying.zip"},
+		{SharedTraces, "checkout-chromium/trace.zip", "http://playwright.localhost/traces/_shared/checkout-chromium/trace.zip"},
+		{SharedTraces, "a b/trace.zip", "http://playwright.localhost/traces/_shared/a%20b/trace.zip"},
+	} {
+		got := TraceViewerURL(PlaywrightURL+"/", tc.repo, tc.file)
+		if want := PlaywrightURL + "/trace/index.html?trace=" + url.QueryEscape(tc.want); got != want {
+			t.Errorf("TraceViewerURL(%q, %q) = %q, want %q", tc.repo, tc.file, got, want)
+		}
 	}
 }

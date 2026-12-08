@@ -57,9 +57,12 @@ func (m *dashboard) itemName(i int) string {
 	case i < len(m.rows)+len(m.volumes):
 		return m.volumes[i-len(m.rows)].Name
 	}
-	if t := m.visibleTraces(); i-len(m.rows)-len(m.volumes) < len(t) {
-		tr := t[i-len(m.rows)-len(m.volumes)]
-		return traceTest(tr) + " " + tr.Repo
+	if items := m.traceItems(); i-len(m.rows)-len(m.volumes) < len(items) {
+		it := items[i-len(m.rows)-len(m.volumes)]
+		if it.trace == nil {
+			return folderName(it.folder)
+		}
+		return traceTest(*it.trace) + " " + folderName(it.folder)
 	}
 	return ""
 }

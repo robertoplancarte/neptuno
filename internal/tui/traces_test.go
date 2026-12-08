@@ -66,11 +66,16 @@ func TestDashboardListsTraces(t *testing.T) {
 		}
 	}
 
-	// tab cycles repos, services, volumes (none here) and traces.
+	// tab cycles repos, services, volumes (none here) and traces, whose
+	// first row is api's folder.
 	key(m, "tab", "tab")
+	if it, ok := m.currentTraceFolder(); !ok || it.folder != "api" {
+		t.Fatalf("tab tab did not reach api's folder: cursor %d", m.cursor)
+	}
+	key(m, "down")
 	tr, ok := m.currentTrace()
 	if !ok || tr.Test != "CheckoutTest#test_paying_by_card" {
-		t.Fatalf("tab tab did not reach the traces: cursor %d", m.cursor)
+		t.Fatalf("down did not reach the first trace: cursor %d", m.cursor)
 	}
 	view = m.View()
 	for _, want := range []string{
@@ -112,9 +117,9 @@ func TestDashboardListsTraces(t *testing.T) {
 func TestCompactDashboardListsTraces(t *testing.T) {
 	m, _ := newTracesDashboard(t, "running")
 	m.width, m.height = 60, 10
-	key(m, "tab", "tab")
+	key(m, "tab", "tab", "down")
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"TRACE", "RESULT", "> ", "CheckoutTest#paying_by_card", "enter open in Trace Viewer"} {
+	for _, want := range []string{"TRACES", "▾ api/", "> ", "CheckoutTest#paying_by_card", "enter open in Trace Viewer"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact view missing %q:\n%s", want, view)
 		}
@@ -123,7 +128,7 @@ func TestCompactDashboardListsTraces(t *testing.T) {
 
 func TestDashboardKeepsCursorOnTraceWhenListChanges(t *testing.T) {
 	m, _ := newTracesDashboard(t, "running")
-	key(m, "tab", "tab", "down")
+	key(m, "tab", "tab", "down", "down")
 	if tr, _ := m.currentTrace(); tr.Test != "CartTest#test_adding" {
 		t.Fatalf("cursor on %q", tr.Test)
 	}
@@ -139,7 +144,7 @@ func TestDashboardKeepsCursorOnTraceWhenListChanges(t *testing.T) {
 
 func TestDashboardTracesNeedPlaywrightRunning(t *testing.T) {
 	m, opened := newTracesDashboard(t, "exited")
-	key(m, "tab", "tab")
+	key(m, "tab", "tab", "down")
 	if cmd := key(m, "enter"); cmd != nil || len(*opened) != 0 || !strings.Contains(m.message, "playwright service is exited") {
 		t.Errorf("enter with playwright stopped: %v, opened %v, message %q", cmd, *opened, m.message)
 	}
@@ -169,10 +174,106 @@ func TestTraceURLFollowsTheProxyPort(t *testing.T) {
 	rows := playwrightRows("running")()
 	rows[len(rows)-1].URLs = []proxy.Link{{URL: "http://playwright.localhost:8080"}}
 	m.Update(statusMsg(rows))
-	key(m, "tab", "tab", "enter")()
+	key(m, "tab", "tab", "down", "enter")()
 	want := "http://playwright.localhost:8080/trace/index.html?trace=" +
 		url.QueryEscape("http://playwright.localhost:8080/traces/api/CheckoutTest_test_paying_by_card.zip")
 	if len(*opened) != 1 || (*opened)[0] != want {
 		t.Errorf("opened %v, want %s", *opened, want)
+	}
+}
+
+func TestDashboardNestsTracesInFolders(t *testing.T) {
+	m, opened := newTracesDashboard(t, "running")
+	list, _ := testTraces()
+	list = append(list,
+		orchestrate.Trace{Repo: orchestrate.SharedTraces, Test: "checkout-across-apps-chromium", File: "checkout-across-apps-chromium/trace.zip",
+			Finished: time.Date(2026, 10, 30, 13, 58, 0, 0, time.Local)},
+		orchestrate.Trace{Repo: "shop", Test: "SearchTest#test_finding", Result: "error", File: "SearchTest_test_finding.zip",
+			Finished: time.Date(2026, 10, 30, 13, 0, 0, 0, time.Local)})
+	m.Update(tracesMsg{list: list})
+
+	// Folders by name, shared last, each with its traces newest first.
+	var got []string
+	for _, it := range m.traceItems() {
+		if it.trace == nil {
+			got = append(got, folderName(it.folder)+"/")
+		} else {
+			got = append(got, it.trace.Test)
+		}
+	}
+	want := []string{"api/", "CheckoutTest#test_paying_by_card", "CartTest#test_adding",
+		"shop/", "SearchTest#test_finding", "shared/", "checkout-across-apps-chromium"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("Traces list = %q, want %q", got, want)
+	}
+	key(m, "tab", "tab")
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"Traces 4", "▾ api/  2 traces, 1 failed", "▾ shop/  1 trace, 1 failed", "▾ shared/  1 trace"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view missing %q:\n%s", want, view)
+		}
+	}
+
+	for _, want := range []string{"Repo       api", "Folder     repos/api/tmp/playwright-traces", "enter closes the folder"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("folder panel missing %q:\n%s", want, view)
+		}
+	}
+
+	// enter closes a folder, and the cursor stays on it.
+	key(m, "enter")
+	if it, ok := m.currentTraceFolder(); !ok || it.folder != "api" || !m.collapsed["api"] {
+		t.Fatalf("enter on api's folder: cursor %d, collapsed %v", m.cursor, m.collapsed)
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "▸ api/  2 traces, 1 failed") || strings.Contains(view, "CartTest#adding") {
+		t.Errorf("closed folder still shows its traces:\n%s", view)
+	}
+	key(m, "down")
+	if it, ok := m.currentTraceFolder(); !ok || it.folder != "shop" {
+		t.Fatalf("down from a closed folder did not reach the next one: cursor %d", m.cursor)
+	}
+	// A new list keeps folders closed and the cursor on its folder.
+	m.Update(tracesMsg{list: list})
+	if it, ok := m.currentTraceFolder(); !ok || it.folder != "shop" || !m.collapsed["api"] {
+		t.Errorf("reloading moved the cursor to %d or opened api", m.cursor)
+	}
+
+	// The shared folder's traces open from tests/tmp/playwright-traces.
+	key(m, "down", "down", "down")
+	tr, ok := m.currentTrace()
+	if !ok || !tr.Shared() {
+		t.Fatalf("cursor %d is not on the shared trace", m.cursor)
+	}
+	view = ansi.Strip(m.View())
+	for _, want := range []string{"Folder     shared (tests that span repos)", "tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("shared trace panel missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "neptuno exec _shared") {
+		t.Errorf("shared trace panel suggests running it in a repo:\n%s", view)
+	}
+	key(m, "enter")()
+	u, err := url.Parse((*opened)[0])
+	if err != nil || u.Query().Get("trace") != "http://playwright.localhost/traces/_shared/checkout-across-apps-chromium/trace.zip" {
+		t.Errorf("opened %v", *opened)
+	}
+
+	// Search finds folders by their names.
+	key(m, "/", "s", "h", "o", "p", "enter")
+	if it, ok := m.currentTraceFolder(); !ok || it.folder != "shop" {
+		t.Errorf("/shop did not reach shop's folder: cursor %d", m.cursor)
+	}
+}
+
+func TestDashboardShowsSharedTracesWithoutPlaywrightRepos(t *testing.T) {
+	m := newTestDashboard()
+	m.opts.Traces = func() ([]orchestrate.Trace, error) {
+		return []orchestrate.Trace{{Repo: orchestrate.SharedTraces, Test: "journey", File: "journey.zip", Finished: time.Now()}}, nil
+	}
+	m.width, m.height = 140, 40
+	m.Update(m.loadTraces()())
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "▾ shared/  1 trace") {
+		t.Errorf("shared traces don't show without a Playwright repo:\n%s", view)
 	}
 }

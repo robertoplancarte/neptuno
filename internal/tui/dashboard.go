@@ -125,6 +125,9 @@ type dashboard struct {
 	// reaches after the volumes while a repo uses Playwright.
 	traces    []orchestrate.Trace
 	tracesErr error
+	// collapsed are the Traces list's folders that enter closed, by repo,
+	// or orchestrate.SharedTraces.
+	collapsed map[string]bool
 	// form is the open add-repo form, or nil, and focus a repo just added
 	// that the cursor moves to once the status lists it.
 	form  *addForm
@@ -168,7 +171,7 @@ func newDashboard(opts DashboardOptions) *dashboard {
 	if opts.Refresh == 0 {
 		opts.Refresh = 2 * time.Second
 	}
-	return &dashboard{opts: opts, selected: map[string]bool{}, now: time.Now, lastIn: map[int]int{}, actions: map[string]*action{}, logsSince: map[string]time.Time{}}
+	return &dashboard{opts: opts, selected: map[string]bool{}, now: time.Now, lastIn: map[int]int{}, collapsed: map[string]bool{}, actions: map[string]*action{}, logsSince: map[string]time.Time{}}
 }
 
 // RunDashboard shows the interactive dashboard until the user quits.
@@ -407,6 +410,11 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 	}
 	if t, onTrace := m.currentTrace(); onTrace {
 		if cmd, handled := m.traceKey(t, key); handled {
+			return m, cmd
+		}
+	}
+	if it, onFolder := m.currentTraceFolder(); onFolder {
+		if cmd, handled := m.folderKey(it, key); handled {
 			return m, cmd
 		}
 	}
@@ -679,6 +687,8 @@ func (m *dashboard) compactView() string {
 		b.WriteString("\n" + m.volumePanel(v, max(40, m.width)) + "\n")
 	} else if t, ok := m.currentTrace(); ok {
 		b.WriteString("\n" + m.tracePanel(t, max(40, m.width)) + "\n")
+	} else if it, ok := m.currentTraceFolder(); ok {
+		b.WriteString("\n" + m.folderPanel(it) + "\n")
 	} else if m.onAddRepo {
 		b.WriteString("\n" + addRepoHelp + "\n")
 	} else if r, ok := m.current(); ok {
@@ -705,6 +715,9 @@ func (m *dashboard) compactView() string {
 	}
 	if _, ok := m.currentTrace(); ok {
 		help = "↑↓ move · ←→ list · enter open in Trace Viewer · y copy link · q quit"
+	}
+	if _, ok := m.currentTraceFolder(); ok {
+		help = "↑↓ move · ←→ list · enter open/close folder · q quit"
 	}
 	if m.searchActive() {
 		help = "n next match · N previous match · esc end search · " + help
@@ -797,19 +810,12 @@ func (m *dashboard) table() string {
 		}
 	}
 	if m.showTraces() {
-		head := []string{"TRACE", "RESULT", "REPO", "AGE"}
-		cells := [][]string{head}
-		for _, t := range m.traces {
-			cells = append(cells, m.traceCells(t))
-		}
-		tw := columnWidths(cells)
-		b.WriteString("\n    " + headerStyle.Render(formatRow(head, tw)) + "\n")
-		if len(m.traces) == 0 {
+		items := m.traceItems()
+		b.WriteString("\n    " + headerStyle.Render("TRACES") + "\n")
+		if len(items) == 0 {
 			b.WriteString("    " + labelStyle.Render(noTraces) + "\n")
 		}
-		for j, c := range cells[1:] {
-			line := formatRow(c, tw)
-			line = strings.Replace(line, c[1], resultStyle(m.traces[j])(c[1]), 1)
+		for j, line := range m.traceRows(items) {
 			if len(m.rows)+len(m.volumes)+j == m.cursor {
 				b.WriteString(cursorStyle.Render("> ") + "  " + line + "\n")
 			} else {

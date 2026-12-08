@@ -86,8 +86,17 @@ forwards every request (and tunnels `CONNECT`) to it, and connect with
 Each system test records a Playwright trace: every action with a screenshot,
 the DOM, console and network. They land in
 `repos/<repo>/tmp/playwright-traces/<test>.zip` with a `.json` beside it,
-and the dashboard's Traces list or
+and the dashboard's Traces list, which has a folder per repo, or
 `http://playwright.localhost/trace/` opens them.
+
+Tests that drive more than one repo, such as a `@playwright/test` suite that
+signs up in one app and checks out in another, go in `tests/` at the project
+root, not in any one repo. Save their traces to `tests/tmp/playwright-traces`
+(with `@playwright/test`, set `outputDir: "tmp/playwright-traces"`): any
+`.zip` there, or up to three folders below, shows in the Traces list's
+`shared/` folder. A `<name>.json` beside `<name>.zip` may add `test`,
+`result`, `location`, `finished_at`, `duration` and `failure`, as the rails
+stack's do.
 
 | `PLAYWRIGHT_TRACE` | Keeps |
 | --- | --- |

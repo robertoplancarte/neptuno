@@ -161,7 +161,7 @@ func (m *dashboard) layoutView() string {
 	focus := m.focusSection()
 	counts := []int{len(repos), len(svcs), len(m.volumes)}
 	if m.showTraces() {
-		counts = append(counts, len(m.traces))
+		counts = append(counts, len(m.traceItems()))
 	}
 	// The focused list takes the room the others don't need.
 	heights := make([]int, len(counts))
@@ -188,6 +188,8 @@ func (m *dashboard) layoutView() string {
 	if v, ok := m.currentVolume(); ok {
 		title = m.volumeTitle(v)
 	} else if _, ok := m.currentTrace(); ok {
+		title = m.traceTitle()
+	} else if _, ok := m.currentTraceFolder(); ok {
 		title = m.traceTitle()
 	}
 	right := box(title, m.rightLines(bodyH-2, rightW-2), rightW, bodyH, false)
@@ -353,6 +355,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 	r, ok := m.current()
 	v, onVolume := m.currentVolume()
 	tr, onTrace := m.currentTrace()
+	folder, onFolder := m.currentTraceFolder()
 	switch {
 	case m.form != nil:
 		text = m.formView()
@@ -366,6 +369,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.volumePanel(v, width)
 	case onTrace:
 		text = m.tracePanel(tr, width)
+	case onFolder:
+		text = m.folderPanel(folder)
 	case m.onAddRepo:
 		text = addRepoHelp
 	case !ok:
@@ -429,6 +434,12 @@ func (m *dashboard) keyBar(width int) string {
 	}
 	if _, ok := m.currentTrace(); ok && m.envs == nil && m.menu == nil {
 		keys = [][2]string{{"enter", "open in Trace Viewer"}, {"y", "copy link"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		if m.tab == tabActions {
+			keys[0] = [2]string{"enter", "choose action"}
+		}
+	}
+	if _, ok := m.currentTraceFolder(); ok && m.envs == nil && m.menu == nil {
+		keys = [][2]string{{"enter", "open/close folder"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
 		}

@@ -32,6 +32,16 @@ func (m *dashboard) availableActions() []menuAction {
 		add("n", "Add a repo", "")
 		return list
 	}
+	if it, ok := m.currentTraceFolder(); ok {
+		verb := "Close"
+		if m.collapsed[it.folder] {
+			verb = "Open"
+		}
+		add("enter", verb+" the "+folderName(it.folder)+" folder", "")
+		add("f", "Refresh the lists", "")
+		add("n", "Add a repo", "")
+		return list
+	}
 	if t, ok := m.currentTrace(); ok {
 		add("enter", "Open "+traceTest(t)+" in Playwright's Trace Viewer", m.playwrightDown())
 		add("y", "Copy the Trace Viewer link", "")
@@ -129,6 +139,8 @@ func (m *dashboard) actionsView() string {
 		subject = v.Name
 	} else if t, ok := m.currentTrace(); ok {
 		subject = traceTest(t)
+	} else if it, ok := m.currentTraceFolder(); ok {
+		subject = folderName(it.folder) + "/"
 	} else if r, ok := m.current(); ok {
 		subject = r.Name
 	}

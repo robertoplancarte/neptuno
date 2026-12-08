@@ -40,6 +40,10 @@ services:
 		"repos/docs/tmp/playwright-traces/search.zip": "zip",
 		// api doesn't use Playwright, so its folder is not read.
 		"repos/api/tmp/playwright-traces/stray.zip": "zip",
+		// A cross-repo @playwright/test suite: one folder per test.
+		"tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip": "zip!",
+		"tests/tmp/playwright-traces/.cache/hidden.zip":                       "zip",
+		"tests/tmp/playwright-traces/a/b/c/d/too-deep.zip":                    "zip",
 	}
 	for path, content := range files {
 		full := filepath.Join(root, path)
@@ -52,6 +56,10 @@ services:
 	}
 	old := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(filepath.Join(root, "repos/docs/tmp/playwright-traces/search.zip"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	older := old.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip"), older, older); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Load(root)
@@ -82,7 +90,8 @@ func TestTraces(t *testing.T) {
 		got = append(got, tr.Repo+" "+tr.Test+" "+tr.Result)
 	}
 	// Newest first.
-	want := []string{"shop CartTest#test_adding passed", "shop CheckoutTest#test_paying failed", "docs search "}
+	want := []string{"shop CartTest#test_adding passed", "shop CheckoutTest#test_paying failed", "docs search ",
+		"_shared checkout-across-apps-chromium "}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("traces = %q, want %q", got, want)
 	}
@@ -95,11 +104,22 @@ func TestTraces(t *testing.T) {
 	if !list[2].Finished.Equal(time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("a trace with no .json is dated by its file: %v", list[2].Finished)
 	}
+	shared := list[3]
+	if !shared.Shared() || shared.File != "checkout-across-apps-chromium/trace.zip" || shared.Size != 4 ||
+		shared.Path != o.Project.Path("tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip") {
+		t.Errorf("shared trace = %+v", shared)
+	}
+	if got := TracesFolder(SharedTraces); got != filepath.Join("tests", "tmp", "playwright-traces") {
+		t.Errorf("TracesFolder(SharedTraces) = %q", got)
+	}
 }
 
 func TestTracesWithoutFolders(t *testing.T) {
 	o := tracesProject(t)
 	if err := os.RemoveAll(o.Project.Path("repos/shop/tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(o.Project.Path("tests")); err != nil {
 		t.Fatal(err)
 	}
 	list, err := o.Traces()

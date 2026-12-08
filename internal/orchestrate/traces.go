@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/scaffold"
 )
 
 // PlaywrightService is the shared service that runs the browsers repos'
@@ -23,12 +24,27 @@ const PlaywrightService = "playwright"
 // <test>.zip, next to a <test>.json describing the run.
 const TracesDir = "tmp/playwright-traces"
 
-// maxTraces is how many traces Traces lists, newest first.
+// SharedTraces is the Repo of the traces tests that span several repos
+// save, which live outside any one repo: in SharedTestsDir's TracesDir. It
+// is the name environments/_shared reserves, so no repo can take it.
+const SharedTraces = scaffold.SharedTraces
+
+// SharedTestsDir is the project folder for tests that span several repos,
+// such as a Playwright suite that signs up in one app and checks out in
+// another. Its traces go to tests/tmp/playwright-traces.
+const SharedTestsDir = "tests"
+
+// maxTraces is how many traces Traces lists per folder, newest first.
 const maxTraces = 200
+
+// maxTraceDepth is how deep under a TracesDir Traces looks for traces: test
+// runners such as @playwright/test save each test's in its own folder.
+const maxTraceDepth = 4
 
 // Trace is one Playwright trace a repo's system test saved.
 type Trace struct {
-	// Repo is the repo whose test saved it.
+	// Repo is the repo whose test saved it, or SharedTraces for a test
+	// that spans repos.
 	Repo string
 	// Test names the test, such as CheckoutTest#test_paying_by_card.
 	Test string
@@ -40,7 +56,9 @@ type Trace struct {
 	Location string
 	// Failure is the start of the failure message of a test that failed.
 	Failure string
-	// File is the trace's base name and Path its full path on this machine.
+	// File is the trace's path in its TracesDir, with forward slashes, such
+	// as CheckoutTest_test_paying.zip or checkout-chromium/trace.zip, and
+	// Path its full path on this machine.
 	File, Path string
 	// Finished is when the test ended, and Duration how long it ran.
 	Finished time.Time
@@ -51,6 +69,18 @@ type Trace struct {
 
 // Failed reports whether the trace is of a test that failed or errored.
 func (t Trace) Failed() bool { return t.Result == "failed" || t.Result == "error" }
+
+// Shared reports whether the trace is of a test that spans repos.
+func (t Trace) Shared() bool { return t.Repo == SharedTraces }
+
+// TracesFolder is where the traces of repo, or of SharedTraces, are saved,
+// relative to the project root, such as repos/shop/tmp/playwright-traces.
+func TracesFolder(repo string) string {
+	if repo == SharedTraces {
+		return filepath.Join(SharedTestsDir, TracesDir)
+	}
+	return filepath.Join("repos", repo, TracesDir)
+}
 
 // UsesPlaywright reports whether a repo's system tests drive the playwright
 // service's browsers: its container depends on the service, or, for a repo
@@ -78,27 +108,34 @@ func (o *Orchestrator) PlaywrightRepos() []string {
 }
 
 // Traces lists the Playwright traces in the TracesDir of every repo that
-// uses Playwright, newest first.
+// uses Playwright, and those of the tests that span repos, in
+// SharedTestsDir, newest first.
 func (o *Orchestrator) Traces() ([]Trace, error) {
 	var all []Trace
 	var errs []error
-	for _, repo := range o.PlaywrightRepos() {
-		list, err := readTraces(repo, o.Project.Path("repos", repo, TracesDir))
+	for _, repo := range append(o.PlaywrightRepos(), SharedTraces) {
+		list, err := readTraces(repo, o.Project.Path(TracesFolder(repo)))
 		if err != nil {
 			errs = append(errs, err)
 		}
+		sortTraces(list)
+		if len(list) > maxTraces {
+			list = list[:maxTraces]
+		}
 		all = append(all, list...)
 	}
+	sortTraces(all)
+	return all, errors.Join(errs...)
+}
+
+// sortTraces puts the newest first.
+func sortTraces(all []Trace) {
 	sort.SliceStable(all, func(i, j int) bool {
 		if !all[i].Finished.Equal(all[j].Finished) {
 			return all[i].Finished.After(all[j].Finished)
 		}
 		return all[i].Repo+all[i].Test < all[j].Repo+all[j].Test
 	})
-	if len(all) > maxTraces {
-		all = all[:maxTraces]
-	}
-	return all, errors.Join(errs...)
 }
 
 // traceInfo is the .json the rails stack saves next to each trace.
@@ -111,30 +148,46 @@ type traceInfo struct {
 	Failure    string  `json:"failure"`
 }
 
-// readTraces reads the traces in one repo's folder: each .zip, with what
-// the .json of the same name says about it. A trace without one, such as a
-// test suite of another stack saved, is named after its file.
+// readTraces reads the traces in one repo's folder, and its subfolders: each
+// .zip, with what the .json of the same name says about it. A trace without
+// one, such as a test suite of another stack saved, is named after its
+// file, or after its folder when the file is only trace.zip, as
+// @playwright/test names them.
 func readTraces(repo, dir string) ([]Trace, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var out []Trace
-	for _, e := range entries {
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			if path == dir && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipAll
+			}
+			if path == dir {
+				return err
+			}
+			return nil
+		}
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".zip") || strings.HasPrefix(name, ".") {
-			continue
+		rel, _ := filepath.Rel(dir, path)
+		if e.IsDir() {
+			if path != dir && (strings.HasPrefix(name, ".") || strings.Count(filepath.ToSlash(rel), "/") >= maxTraceDepth-1) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".zip") || strings.HasPrefix(name, ".") || !e.Type().IsRegular() {
+			return nil
 		}
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return nil
 		}
-		base := strings.TrimSuffix(name, ".zip")
-		t := Trace{Repo: repo, Test: base, File: name, Path: filepath.Join(dir, name), Finished: info.ModTime(), Size: info.Size()}
-		if b, err := os.ReadFile(filepath.Join(dir, base+".json")); err == nil {
+		rel = filepath.ToSlash(rel)
+		base := strings.TrimSuffix(rel, ".zip")
+		test := base
+		if name == "trace.zip" && strings.Contains(base, "/") {
+			test = strings.TrimSuffix(base, "/trace")
+		}
+		t := Trace{Repo: repo, Test: test, File: rel, Path: path, Finished: info.ModTime(), Size: info.Size()}
+		if b, err := os.ReadFile(strings.TrimSuffix(path, ".zip") + ".json"); err == nil {
 			var ti traceInfo
 			if json.Unmarshal(b, &ti) == nil {
 				if ti.Test != "" {
@@ -148,6 +201,7 @@ func readTraces(repo, dir string) ([]Trace, error) {
 			}
 		}
 		out = append(out, t)
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
