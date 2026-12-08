@@ -88,6 +88,16 @@ func TestRexTakesOverCurrentSession(t *testing.T) {
 	}
 }
 
+func TestRexCurrentSessionFromBlock(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_BLOCK", "block:1")
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true}
+	f.rexSession = `{"session_id":"session:9","label":"icy-spire","windows":[]}`
+	if got := (rexMux{o}).session(); got != "icy-spire" {
+		t.Errorf("session = %q, want the block's", got)
+	}
+}
+
 func TestRexKeepsOwnSession(t *testing.T) {
 	o, _ := rexSetup(t)
 	t.Setenv("REX_SESSION", "work")
