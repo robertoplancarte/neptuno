@@ -74,3 +74,36 @@ func TestUpWritesMCPConfigs(t *testing.T) {
 		t.Errorf("state = %+v", st)
 	}
 }
+
+func TestSyncMCPWrapsRepoCommands(t *testing.T) {
+	o, _ := setup(t)
+	withMCP(t, o)
+	root := o.Project.Root
+	src := filepath.Join(root, "repos/api/.claude/commands/layered-rails-review.md")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("---\ndescription: Review layering\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.SyncMCP(); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(root, ".claude/commands/api-layered-rails-review.md")
+	if got := read(t, wrapper); !strings.Contains(got, "(api) Review layering") || !strings.Contains(got, "Hand this task to the api subagent") {
+		t.Errorf("wrapper =\n%s", got)
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := o.SyncClaude()
+	if err != nil || !changed {
+		t.Fatalf("SyncClaude = %v, %v", changed, err)
+	}
+	if _, err := os.Stat(wrapper); err == nil {
+		t.Error("kept the wrapper of a removed command")
+	}
+	if changed, err := o.SyncClaude(); err != nil || changed {
+		t.Errorf("SyncClaude with nothing to do = %v, %v", changed, err)
+	}
+}

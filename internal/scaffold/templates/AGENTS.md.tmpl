@@ -75,9 +75,17 @@ services are reached by their compose names (`postgres`, `valkey`), not
 after it. It changes files in its own repo only and runs commands with
 `neptuno exec <repo>`. Give work inside one repo to that repo's subagent,
 and split work across repos into one task per repo, run in parallel, while
-the main session coordinates and checks the results. Neptuno writes a
-missing one on `neptuno add`, `neptuno up` and `neptuno mcp sync`, and never
-overwrites one you edited.
+the main session coordinates and checks the results. Neptuno writes them
+on `neptuno add`, `neptuno up`, `neptuno mcp sync` and `neptuno claude sync`,
+and never overwrites one you edited.
+
+Repos can ship their own Claude Code content in `repos/<repo>/.claude/`.
+Each repo's subagent lists the repo's skills and agents and follows them
+when a task matches. Each command in `repos/<repo>/.claude/commands/`
+appears here as `/<repo>-<command>`, a wrapper in `.claude/commands/` that
+hands the command to the repo's subagent, so it reads the repo's paths and
+runs its tools with `neptuno exec <repo>`. Run `neptuno claude sync` after a
+repo adds or removes commands.
 
 `.claude/settings.json` lets Claude Code edit files under `repos/` and run
 `neptuno exec`, `neptuno status` and the like without asking. It asks before
