@@ -29,6 +29,8 @@ type fakeRunner struct {
 	containers map[string][]string
 	// overmindWindows is what list-windows prints for overmind's session.
 	overmindWindows string
+	// rexWindow labels the window of REX_BLOCK.
+	rexWindow string
 	// rexSession is what `rex session inspect --json` prints.
 	rexSession string
 	// missing holds programs LookPath does not find.
@@ -122,6 +124,12 @@ func (f *fakeRunner) Check(dir, name string, args ...string) bool {
 func (f *fakeRunner) Output(dir, name string, args ...string) (string, error) {
 	if name == "rex" && strings.Join(args, " ") == "session inspect --json" {
 		return f.rexSession, nil
+	}
+	if name == "rex" && args[0] == "block" && args[1] == "inspect" {
+		return `{"session_id":"session:9","block":{"block_id":"` + args[2] + `","window_id":"window:7","label":"shell"}}`, nil
+	}
+	if name == "rex" && args[0] == "window" && args[1] == "inspect" && f.rexWindow != "" {
+		return `{"window_id":"window:7","label":"` + f.rexWindow + `"}`, nil
 	}
 	if name == "overmind" && args[0] == "start" {
 		f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))

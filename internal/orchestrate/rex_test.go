@@ -120,10 +120,10 @@ func TestRexStart(t *testing.T) {
 	}
 	want := []string{
 		"rex new neptuno-acme -c " + root + " --window neptuno -- sh -c /bin/neptuno dashboard",
-		"rex window new api -s neptuno-acme -c " + root + " --focus=false " + proc("web", "bin/web"),
+		"rex window new api -s neptuno-acme -c " + o.Project.Path("repos", "api") + " --focus=false " + proc("web", "bin/web"),
 		"rex block rename -s neptuno-acme -w api api/web",
-		"rex split -s neptuno-acme -w api --split right --focus=false --label api/worker -c " + root + " " + proc("worker", "bin/worker"),
-		"rex split -s neptuno-acme -w api --split below --focus=false --label api/css -c " + root + " " + proc("css", "bin/css"),
+		"rex split -s neptuno-acme -w api --split right --focus=false --label api/worker -c " + o.Project.Path("repos", "api") + " " + proc("worker", "bin/worker"),
+		"rex split -s neptuno-acme -w api --split below --focus=false --label api/css -c " + o.Project.Path("repos", "api") + " " + proc("css", "bin/css"),
 	}
 	if !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
@@ -272,5 +272,61 @@ func TestRunProc(t *testing.T) {
 	}
 	if list, ok := sup.Processes("api"); ok {
 		t.Errorf("after stop: %+v", list)
+	}
+}
+
+func TestRexTakeOverTerminal(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_BLOCK", "block:1")
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s icy-spire neptuno": true, "rex block inspect -s icy-spire claude": true}
+	f.rexSession = `{"session_id":"session:9","label":"icy-spire"}`
+	f.rexWindow = "first"
+	here, err := o.TakeOverTerminal()
+	if err != nil || !here {
+		t.Fatalf("here = %v, %v", here, err)
+	}
+	want := []string{
+		"rex window rename -s icy-spire window:7 neptuno",
+		"rex split -s icy-spire -w neptuno --split below --ratio 50 --focus=false --label claude -c " + o.Project.Root + " -- sh -c " + claudeCommand(nil),
+	}
+	if !reflect.DeepEqual(f.cmds, want) {
+		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+	if (rexMux{o}).savedSession() != "icy-spire" {
+		t.Error("did not remember the session")
+	}
+}
+
+func TestRexTakeOverTerminalWithDashboardElsewhere(t *testing.T) {
+	o, f := rexSetup(t)
+	t.Setenv("REX_BLOCK", "block:1")
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true}
+	f.rexSession = `{"session_id":"session:9","label":"icy-spire"}`
+	f.rexWindow = "first"
+	if here, err := o.TakeOverTerminal(); err != nil || here {
+		t.Errorf("here = %v, %v; want the dashboard window there to be used", here, err)
+	}
+	if len(f.cmds) != 0 {
+		t.Errorf("commands: %v", f.cmds)
+	}
+}
+
+func TestProcWorkDirAndReportDir(t *testing.T) {
+	root := t.TempDir()
+	opts := ProcRunOptions{Root: root, Repo: "api"}
+	if got := procWorkDir(opts); got != root {
+		t.Errorf("without the repo's folder: %s", got)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "repos", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := procWorkDir(opts)
+	if dir != filepath.Join(root, "repos", "api") {
+		t.Errorf("procWorkDir = %s", dir)
+	}
+	var b strings.Builder
+	reportDir(&b, dir)
+	if !strings.HasPrefix(b.String(), "\x1b]7;file://") || !strings.HasSuffix(b.String(), dir+"\x07") {
+		t.Errorf("reportDir = %q", b.String())
 	}
 }

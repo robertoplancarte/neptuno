@@ -420,6 +420,28 @@ func (o *Orchestrator) OpenDashboard() error {
 	return o.attach()
 }
 
+// TakeOverTerminal reports whether the dashboard should run in this
+// terminal, as the dashboard window of the project's session: in Rex, the
+// tab neptuno was started from becomes the dashboard window, with Claude
+// Code below it, unless the project has a dashboard window elsewhere.
+func (o *Orchestrator) TakeOverTerminal() (bool, error) {
+	t, ok := o.Mux().(interface{ TakeOverTerminal() (bool, error) })
+	if !ok || o.Runner.LookPath(o.Mux().Name()) != nil {
+		return false, nil
+	}
+	hasClaude := o.claudePane() != ""
+	here, err := t.TakeOverTerminal()
+	if err != nil || !here {
+		return false, err
+	}
+	if !hasClaude {
+		if err := o.splitClaude(nil); err != nil {
+			fmt.Fprintf(o.Log, "warning: could not open Claude Code below the dashboard: %v\n", err)
+		}
+	}
+	return true, nil
+}
+
 // DashboardCommand is the neptuno subcommand that runs the dashboard in the
 // terminal it is given. The dashboard window runs it, since bare neptuno
 // would open the session again.

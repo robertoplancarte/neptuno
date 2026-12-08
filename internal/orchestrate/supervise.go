@@ -129,7 +129,7 @@ func (t tmuxSupervisor) Start(repo, run string, entries []procfile.Entry) error 
 	// One tmux command list, so remain-on-exit and the hook are on and the
 	// pane is named before a process that fails at once can exit.
 	first := entries[0]
-	args := []string{"new-window", "-d", "-t", "=" + o.SessionName() + ":", "-n", repo, "-c", o.Project.Root,
+	args := []string{"new-window", "-d", "-t", "=" + o.SessionName() + ":", "-n", repo, "-c", o.Project.Path("repos", repo),
 		"-e", procs.RunEnv + "=" + run, procMark(repo, first.Name) + first.Command,
 		";", "set-option", "-w", "-t", win, "remain-on-exit", "on",
 		";", "set-hook", "-w", "-t", win, "pane-died", t.hook(),
@@ -166,7 +166,7 @@ func (t tmuxSupervisor) split(repo, run string, entries []procfile.Entry) error 
 	}
 	win := o.target(repo)
 	for _, e := range entries {
-		args := append([]string{"split-window", "-t", win, "-c", o.Project.Root, "-e", procs.RunEnv + "=" + run, procMark(repo, e.Name) + e.Command},
+		args := append([]string{"split-window", "-t", win, "-c", o.Project.Path("repos", repo), "-e", procs.RunEnv + "=" + run, procMark(repo, e.Name) + e.Command},
 			t.name(win, repo, e.Name)...)
 		if err := t.tmux(args...); err != nil {
 			return err

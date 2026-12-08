@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -167,6 +168,9 @@ func RunProc(opts ProcRunOptions) error {
 	defer os.Remove(procStateFile(opts.Root, opts.Repo, opts.Name))
 
 	tty := isatty.IsTerminal(opts.Stdin.Fd())
+	if tty {
+		reportDir(opts.Stdout, procWorkDir(opts))
+	}
 	command, run := opts.Command, opts.Run
 	for {
 		code, err := runForeground(opts, tty, sigs, run, ProcRunning, 0, "sh", "-c", command)
@@ -212,13 +216,33 @@ func exitNote(repo, process, status string) string {
 	return fmt.Sprintf("%s %s. Run it again with: neptuno restart %s:%s", process, exited, repo, process)
 }
 
+// procWorkDir is where a process and the shell it leaves run: the repo's
+// folder, so a pane opened beside it starts there too, or the project root
+// without one.
+func procWorkDir(opts ProcRunOptions) string {
+	dir := filepath.Join(opts.Root, "repos", opts.Repo)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return opts.Root
+	}
+	return dir
+}
+
+// reportDir tells the terminal the directory of what runs in it, with the
+// OSC 7 sequence, which terminals such as Rex use to start a pane split
+// from it there. A process that runs in a container never says itself.
+func reportDir(w io.Writer, dir string) {
+	host, _ := os.Hostname()
+	u := url.URL{Scheme: "file", Host: host, Path: dir}
+	fmt.Fprintf(w, "\x1b]7;%s\x07", u.String())
+}
+
 // runForeground runs a command in its own process group, in the
 // terminal's foreground, records it as status, and returns its exit
 // status. Signals the wrapper is sent go to the group; a hangup, the
 // terminal going away, ends it.
 func runForeground(opts ProcRunOptions, tty bool, sigs chan os.Signal, run, status string, exit int, name string, args ...string) (int, error) {
 	cmd := exec.Command(name, args...)
-	cmd.Dir = opts.Root
+	cmd.Dir = procWorkDir(opts)
 	cmd.Env = append(os.Environ(), procs.RunEnv+"="+run)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Stdin, opts.Stdout, opts.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

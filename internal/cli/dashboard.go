@@ -48,6 +48,11 @@ func runDashboard(cmd *cobra.Command) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s not found on PATH, so the dashboard runs in this terminal.\n", name)
 		return dashboardHere(o)
 	}
+	if here, err := o.TakeOverTerminal(); err != nil {
+		return err
+	} else if here {
+		return dashboardHere(o)
+	}
 	return o.OpenDashboard()
 }
 
