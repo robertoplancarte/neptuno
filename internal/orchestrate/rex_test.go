@@ -88,6 +88,25 @@ func TestRexTakesOverCurrentSession(t *testing.T) {
 	}
 }
 
+func TestRexTakesOverSessionFromBlock(t *testing.T) {
+	o, f := rexSetup(t)
+	// Rex terminals set REX_BLOCK but not REX_SESSION.
+	t.Setenv("REX_BLOCK", "block:b1")
+	f.missing = map[string]bool{"claude": true}
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s work neptuno": true}
+	f.outputs = map[string]string{
+		"rex whoami --json": `{"user":"me","block":{"block_id":"block:b1","session_id":"session:s1","window_id":"window:w1"}}`,
+		"rex ls --json":     `{"sessions":[{"session_id":"session:s0","label":"other"},{"session_id":"session:s1","label":"work"}]}`,
+	}
+	if err := o.ensureDashboard(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"rex window new neptuno -s work -c " + o.Project.Root + " --focus=false -- sh -c /bin/neptuno dashboard"}
+	if !reflect.DeepEqual(f.cmds, want) {
+		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestRexKeepsOwnSession(t *testing.T) {
 	o, _ := rexSetup(t)
 	t.Setenv("REX_SESSION", "work")
