@@ -29,6 +29,8 @@ type fakeRunner struct {
 	containers map[string][]string
 	// overmindWindows is what list-windows prints for overmind's session.
 	overmindWindows string
+	// rexSession is what `rex session inspect --json` prints.
+	rexSession string
 	// missing holds programs LookPath does not find.
 	missing map[string]bool
 	// execs records docker compose exec commands, without their script.
@@ -118,6 +120,9 @@ func (f *fakeRunner) Check(dir, name string, args ...string) bool {
 }
 
 func (f *fakeRunner) Output(dir, name string, args ...string) (string, error) {
+	if name == "rex" && strings.Join(args, " ") == "session inspect --json" {
+		return f.rexSession, nil
+	}
 	if name == "overmind" && args[0] == "start" {
 		f.cmds = append(f.cmds, name+" "+strings.Join(args, " "))
 		for i, a := range args {

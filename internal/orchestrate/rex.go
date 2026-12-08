@@ -64,10 +64,27 @@ func (r rexMux) savedSession() string {
 	return strings.TrimSpace(string(b))
 }
 
-// currentSession is the label of the Rex session neptuno runs in, from
-// REX_SESSION, or "" outside Rex.
+// currentSession is the label of the Rex session neptuno runs in, or ""
+// outside Rex. Rex sets REX_BLOCK in its terminals, and `rex session
+// inspect` with no session names the one of that block; REX_SESSION, when
+// set, names it outright.
 func (r rexMux) currentSession() string {
 	current := os.Getenv("REX_SESSION")
+	if current == "" && os.Getenv("REX_BLOCK") != "" {
+		out, err := r.o.Runner.Output(r.o.Project.Root, "rex", "session", "inspect", "--json")
+		if err != nil {
+			return ""
+		}
+		var info struct {
+			ID    string `json:"session_id"`
+			Label string `json:"label"`
+		}
+		_ = json.Unmarshal([]byte(out), &info)
+		if info.Label != "" {
+			return info.Label
+		}
+		current = info.ID
+	}
 	if !strings.HasPrefix(current, "session:") {
 		return current
 	}
