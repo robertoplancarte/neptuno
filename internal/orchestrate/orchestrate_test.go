@@ -367,8 +367,8 @@ func TestDown(t *testing.T) {
 	if err := o.Down(nil); err != nil {
 		t.Fatal(err)
 	}
-	if last := f.cmds[len(f.cmds)-1]; last != "docker compose down" {
-		t.Errorf("Down() ended with %q, want docker compose down", last)
+	if last := f.cmds[len(f.cmds)-1]; last != "docker compose down --remove-orphans" {
+		t.Errorf("Down() ended with %q, want docker compose down --remove-orphans", last)
 	}
 }
 

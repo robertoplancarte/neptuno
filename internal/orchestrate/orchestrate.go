@@ -598,7 +598,10 @@ func (o *Orchestrator) Down(names []string) error {
 			_ = o.Mux().KillSession()
 		}
 		fmt.Fprintln(o.Log, "Stopping containers")
-		return o.Runner.Run(p.Root, "docker", "compose", "down")
+		// --remove-orphans also clears containers of services since
+		// removed from compose.yml, which would otherwise keep the
+		// project network in use and make down fail.
+		return o.Runner.Run(p.Root, "docker", "compose", "down", "--remove-orphans")
 	}
 
 	var compose []string
