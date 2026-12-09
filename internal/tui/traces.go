@@ -62,8 +62,9 @@ type traceItem struct {
 	count, failed int
 }
 
-// sharedFolder is the shared traces' folder name in the Traces list.
-const sharedFolder = "shared"
+// sharedFolder is the integration tests' folder name in the Traces list,
+// and what neptuno retest calls them: they are in tests/.
+const sharedFolder = "tests"
 
 // recordingPrefix starts a recording's folderKey. Repo names have no
 // slashes, so no repo's key starts with it.
@@ -515,12 +516,19 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		add("Recording", t.Recording)
 	}
 	if t.Shared() {
-		add("Folder", sharedFolder+labelStyle.Render(" (tests that span repos)"))
+		add("Folder", sharedFolder+labelStyle.Render(" (integration tests, in tests/)"))
 	} else {
 		add("Repo", t.Repo)
 	}
 	if t.Result != "" {
 		add("Result", resultStyle(t)(resultLabel(t)))
+	}
+	if len(t.Tags) > 0 {
+		tags := strings.Join(t.Tags, " ")
+		if slices.Contains(t.Tags, "@predeploy") {
+			tags += labelStyle.Render(" (runs before deployments)")
+		}
+		add("Tags", tags)
 	}
 	when := t.Finished.Local().Format("Mon Jan 2 2006 15:04:05") + " (" + relative(m.now().Sub(t.Finished)) + ")"
 	if t.Duration > 0 {
@@ -664,7 +672,7 @@ func (m *dashboard) folderPanel(it traceItem, width int) string {
 		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
 	}
 	if it.folder == orchestrate.SharedTraces {
-		add("Holds", "the traces of tests that span repos")
+		add("Holds", "the traces of the integration tests in tests/")
 	} else {
 		add("Repo", it.folder)
 	}
@@ -683,8 +691,9 @@ func (m *dashboard) folderPanel(it traceItem, width int) string {
 	}
 	if it.folder == orchestrate.SharedTraces {
 		lines = append(lines, "",
-			labelStyle.Render("Tests that drive more than one repo live in "+orchestrate.SharedTestsDir+"/ and save"),
-			labelStyle.Render("their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+", in subfolders too."))
+			labelStyle.Render("Playwright integration tests that drive the apps together live in "+orchestrate.SharedTestsDir+"/,"),
+			labelStyle.Render("outside every repo's CI, and save their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+"."),
+			labelStyle.Render("Tag a test @predeploy to make it part of the check before a deployment."))
 	}
 	return strings.Join(lines, "\n")
 }

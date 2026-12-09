@@ -50,10 +50,12 @@ type Trace struct {
 	// repo's TracesDir.
 	Recording string
 	// Run is, for a past run in HistoryDir, its folder there, such as
-	// shop/CheckoutTest_test_paying/20261209T101500Z-abc1234, and Commit
-	// the commit the repo was at, when known.
-	Run    string
-	Commit *Commit
+	// shop/CheckoutTest_test_paying/20261209T101500Z-abc1234, and Commits
+	// the commits the code it ran was at, by repo, or SharedTraces for the
+	// project's own: a repo's test's repo, and for an integration test in
+	// SharedTestsDir every repo's and the project's.
+	Run     string
+	Commits map[string]Commit
 	// Test names the test, such as CheckoutTest#test_paying_by_card.
 	Test string
 	// Result is how the test went: passed, failed, error or skipped, or ""
@@ -64,6 +66,8 @@ type Trace struct {
 	Location string
 	// Failure is the start of the failure message of a test that failed.
 	Failure string
+	// Tags are the test's Playwright tags, such as @predeploy.
+	Tags []string
 	// File is the trace's path in its TracesDir, with forward slashes, such
 	// as CheckoutTest_test_paying.zip or checkout-chromium/trace.zip, and
 	// Path its full path on this machine.
@@ -174,12 +178,13 @@ func sortTraces(all []Trace) {
 
 // traceInfo is the .json the rails stack saves next to each trace.
 type traceInfo struct {
-	Test       string  `json:"test"`
-	Result     string  `json:"result"`
-	Location   string  `json:"location"`
-	FinishedAt string  `json:"finished_at"`
-	Duration   float64 `json:"duration"`
-	Failure    string  `json:"failure"`
+	Test       string   `json:"test"`
+	Result     string   `json:"result"`
+	Location   string   `json:"location"`
+	FinishedAt string   `json:"finished_at"`
+	Duration   float64  `json:"duration"`
+	Failure    string   `json:"failure"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // readTraces reads the traces in one repo's folder, and its subfolders: each
@@ -227,7 +232,7 @@ func readTraces(repo, dir string, depth int) ([]Trace, error) {
 				if ti.Test != "" {
 					t.Test = ti.Test
 				}
-				t.Result, t.Location, t.Failure = ti.Result, ti.Location, strings.TrimSpace(ti.Failure)
+				t.Result, t.Location, t.Failure, t.Tags = ti.Result, ti.Location, strings.TrimSpace(ti.Failure), ti.Tags
 				if at, err := time.Parse(time.RFC3339, ti.FinishedAt); err == nil {
 					t.Finished = at
 				}

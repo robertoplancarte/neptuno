@@ -19,8 +19,8 @@ import (
 
 // HistoryDir keeps the past runs of every test that neptuno record or
 // neptuno retest ran: HistoryDir/<repo>/<test>/<run>/, with the run's
-// trace.zip, a trace.json saying how the test went and a commit.json
-// naming the commit the repo was at. git ignores it.
+// trace.zip, a trace.json saying how the test went and a commits.json
+// naming the commits the code was at. git ignores it.
 const HistoryDir = SharedTestsDir + "/history"
 
 // HistoryViewerRoot names past runs in Trace Viewer links, in place of a
@@ -47,8 +47,8 @@ func (c Commit) Short() string {
 	return c.SHA
 }
 
-// RepoDir is where repo's code is, relative to the project root: tests that
-// span repos are in the project's own.
+// RepoDir is where repo's code is, relative to the project root, or, for
+// SharedTraces, the project's own folder.
 func RepoDir(repo string) string {
 	if repo == SharedTraces {
 		return "."
@@ -67,6 +67,17 @@ func (o *Orchestrator) CommitOf(repo string) Commit {
 		}
 		return strings.TrimSpace(string(out))
 	}
+	// A repo that isn't its own git repository would show the project's.
+	top, want := git("rev-parse", "--show-toplevel"), dir
+	if t, err := filepath.EvalSymlinks(top); err == nil {
+		top = t
+	}
+	if w, err := filepath.EvalSymlinks(dir); err == nil {
+		want = w
+	}
+	if top == "" || filepath.Clean(top) != filepath.Clean(want) {
+		return Commit{}
+	}
 	c := Commit{SHA: git("rev-parse", "HEAD")}
 	if c.SHA == "" {
 		return Commit{}
@@ -77,6 +88,24 @@ func (o *Orchestrator) CommitOf(repo string) Commit {
 	}
 	c.Dirty = git("status", "--porcelain", "--untracked-files=no") != ""
 	return c
+}
+
+// commitsFor are the commits the code a run of repo's tests drives is at:
+// the repo's, or, for the integration tests in SharedTestsDir, every repo's
+// and the project's own, under SharedTraces. Folders not in git are left
+// out.
+func (o *Orchestrator) commitsFor(repo string) map[string]Commit {
+	out := map[string]Commit{}
+	repos := []string{repo}
+	if repo == SharedTraces {
+		repos = append(append([]string(nil), o.Project.Repos...), SharedTraces)
+	}
+	for _, r := range repos {
+		if c := o.CommitOf(r); c.SHA != "" {
+			out[r] = c
+		}
+	}
+	return out
 }
 
 // CommitsBetween lists the commits repo gained from one SHA to another,
@@ -134,17 +163,18 @@ func (o *Orchestrator) ArchiveTraces(repo string, traces []Trace) error {
 			return err
 		}
 	}
-	commit := o.CommitOf(repo)
-	cb, err := json.MarshalIndent(commit, "", "  ")
+	commits := o.commitsFor(repo)
+	cb, err := json.MarshalIndent(commits, "", "  ")
 	if err != nil {
 		return err
 	}
+	suffix := ""
+	if c, ok := commits[repo]; ok && len(commits) == 1 {
+		suffix = "-" + c.Short()
+	}
 	var errs []error
 	for _, t := range traces {
-		run := t.Finished.UTC().Format("20060102T150405Z")
-		if c := commit.Short(); c != "" {
-			run += "-" + c
-		}
+		run := t.Finished.UTC().Format("20060102T150405Z") + suffix
 		testDir := filepath.Join(root, repo, testSlug(t.Test))
 		dir := filepath.Join(testDir, run)
 		if err := copyFile(t.Path, filepath.Join(dir, "trace.zip")); err != nil {
@@ -153,11 +183,11 @@ func (o *Orchestrator) ArchiveTraces(repo string, traces []Trace) error {
 		}
 		info, _ := json.MarshalIndent(traceInfo{
 			Test: t.Test, Result: t.Result, Location: t.Location, Failure: t.Failure,
-			FinishedAt: t.Finished.UTC().Format(time.RFC3339), Duration: t.Duration.Seconds(),
+			FinishedAt: t.Finished.UTC().Format(time.RFC3339), Duration: t.Duration.Seconds(), Tags: t.Tags,
 		}, "", "  ")
 		errs = append(errs,
 			os.WriteFile(filepath.Join(dir, "trace.json"), append(info, '\n'), 0o644),
-			os.WriteFile(filepath.Join(dir, "commit.json"), append(cb, '\n'), 0o644),
+			os.WriteFile(filepath.Join(dir, "commits.json"), append(cb, '\n'), 0o644),
 			pruneRuns(testDir))
 	}
 	return errors.Join(errs...)
@@ -186,7 +216,7 @@ func pruneRuns(dir string) error {
 }
 
 // History lists the past runs of every test, newest first. Each is a Trace
-// with Run set and Commit, when known.
+// with Run set and Commits, when known.
 func (o *Orchestrator) History() ([]Trace, error) {
 	root := o.Project.Path(HistoryDir)
 	var out []Trace
@@ -215,10 +245,10 @@ func (o *Orchestrator) History() ([]Trace, error) {
 					}
 					t.Run = r.Name() + "/" + tt.Name() + "/" + run.Name()
 					t.Test = strings.TrimSuffix(t.Test, "/trace")
-					if b, err := os.ReadFile(filepath.Join(dir, "commit.json")); err == nil {
-						var c Commit
-						if json.Unmarshal(b, &c) == nil && c.SHA != "" {
-							t.Commit = &c
+					if b, err := os.ReadFile(filepath.Join(dir, "commits.json")); err == nil {
+						var c map[string]Commit
+						if json.Unmarshal(b, &c) == nil && len(c) > 0 {
+							t.Commits = c
 						}
 					}
 					out = append(out, t)
@@ -251,6 +281,7 @@ class NeptunoReporter {
       finished_at: new Date(result.startTime.getTime() + result.duration).toISOString().replace(/\.\d+Z$/, "Z"),
       duration: result.duration / 1000,
       failure: message ? String(message).replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(0, 5).join("\n") : undefined,
+      tags: test.tags && test.tags.length ? test.tags : undefined,
     };
     fs.writeFileSync(trace.path.replace(/\.zip$/, ".json"), JSON.stringify(info, null, 2));
   }
@@ -258,11 +289,16 @@ class NeptunoReporter {
 module.exports = NeptunoReporter;
 `
 
-// SharedRun is how a command of the tests that span repos runs: in the
-// playwright service, in /tests. A command that starts with npx playwright
-// test gets --trace on, the shared TracesDir as its output folder, and
-// neptuno's reporter, which it writes first.
+// SharedRun is how a command of the integration tests in SharedTestsDir
+// runs: in the playwright service, in /tests, after installing
+// package.json's packages there the first time. A command that starts with
+// npx playwright test gets --trace on, the shared TracesDir as its output
+// folder, and neptuno's reporter, which it writes first, as it does the
+// files tests/ starts with that it lacks.
 func (o *Orchestrator) SharedRun(command []string) ([]string, error) {
+	if _, err := scaffold.WriteSharedTestsFiles(o.Project.Root); err != nil {
+		return nil, err
+	}
 	if len(command) >= 3 && command[0] == "npx" && command[1] == "playwright" && command[2] == "test" {
 		path := o.Project.Path(SharedTestsDir, reporterFile)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -273,7 +309,7 @@ func (o *Orchestrator) SharedRun(command []string) ([]string, error) {
 		}
 		command = append(append([]string(nil), command...), "--trace", "on", "--output", TracesDir, "--reporter", "list,./"+reporterFile)
 	}
-	script := "cd /" + SharedTestsDir + " && "
+	script := "cd /" + SharedTestsDir + " && { [ -d node_modules ] || [ ! -f package.json ] || npm install --no-audit --no-fund; } && "
 	if len(command) == 1 {
 		script += command[0]
 	} else {

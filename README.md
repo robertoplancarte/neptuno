@@ -316,95 +316,106 @@ none. The dashboard's [Traces list](#traces-list) opens them; without it, open
 `http://playwright.localhost/trace/` and drop a `.zip` on it, or run
 `npx playwright show-trace <file>`.
 
-#### Tests that span repos
+#### Integration tests
 
-Tests that drive more than one repo, such as a Playwright suite that signs up
-in `shop` and checks out through `api`, belong to no one repo, so they live in
-`tests/` at the project root, which `neptuno init` makes along with the
-`playwright` service. Save their traces to `tests/tmp/playwright-traces`,
-which git ignores, and they show in the Traces list's `shared/` folder.
-They run in the `playwright` service, where the browsers are and
-`http://<repo>.localhost` reaches each app: pin `@playwright/test` to the
-service's version in `tests/package.json`, install it once with
-`neptuno exec playwright -- sh -c 'cd /tests && npm install'`, then run them
-with `neptuno retest shared <file:line>` or
-[`neptuno record`](#recordings). A
-trace there is any `.zip` in that folder or up to three folders below it, so
-`@playwright/test` works with its config's `outputDir` set:
+Playwright tests that drive the project's apps together, through a real
+browser, the way a person uses them (sign up in `shop`, check out through
+`api`), live in `tests/` at the project root, which `neptuno init` makes
+along with the `playwright` service. They belong to no repo, so no repo's
+CI runs them: they are for development, to watch a change work, and the
+few you promote are a quick sanity check before a deployment.
+
+`tests/` starts with a `package.json` that pins `@playwright/test` to the
+`playwright` service's version, a `playwright.config.ts`, and
+`support/apps.ts`, whose `appURL("shop", "/checkout")` builds each app's
+URL: `http://shop.localhost` in development, or `SHOP_URL` when it is set.
 
 ```ts
-// tests/playwright.config.ts
-export default defineConfig({
-  outputDir: "tmp/playwright-traces",
-  use: { trace: "retain-on-failure" },
+// tests/checkout/saved-cards.spec.ts
+import { test, expect } from "@playwright/test";
+import { appURL } from "../support/apps";
+
+test("pays with a saved card", async ({ page }) => {
+  await page.goto(appURL("shop", "/checkout"));
+  await page.getByRole("button", { name: "Pay" }).click();
+  await expect(page.getByText("Paid")).toBeVisible();
 });
 ```
 
-Its traces are named after their folders, such as
-`checkout-across-apps-chromium`. To say more, write a `<name>.json` beside
-`<name>.zip` with what the rails stack's have: `test`, `result`
-(`passed`, `failed`, `error` or `skipped`), `location`, `finished_at`
-(RFC 3339), `duration` in seconds and `failure`.
+They run in the `playwright` service, in `/tests`, where the browsers are
+and `http://<repo>.localhost` reaches each app. `neptuno retest tests
+<file:line>...`, [`neptuno record`](#recordings) and the dashboard's `r`
+install `package.json` there the first time, and add `--trace on`,
+`tmp/playwright-traces` (which git ignores) as the output folder, and a
+reporter that saves each test's name, result, location and tags in a
+`.json` beside its trace. The Traces list shows them in its `tests/`
+folder.
+
+To promote a test to the pre-deployment check, tag it:
+
+```ts
+test("pays with a saved card", { tag: "@predeploy" }, async ({ page }) => {
+```
+
+Then, before a deployment, run only those against the deployed apps, from
+wherever you deploy:
+
+```sh
+cd tests && npm ci && SHOP_URL=https://staging.shop.example.com API_URL=... npm run predeploy
+```
+
+The dashboard shows a test's tags in its panel.
 
 Projects that got the `playwright` service before the Trace Viewer did
 have the old service in `compose.yml` and the `Caddyfile`, and ones that
-got it before the shared `tests/` folder can't open those traces. To update it,
-delete the `playwright` service from `compose.yml` and its site from the
-`Caddyfile`, then run `neptuno init --services playwright`.
+got it before recordings can't open recordings or past runs, and mount
+`tests/` read-only, so the integration tests can't run there; the dashboard
+says so. To update it, delete the `playwright` service from `compose.yml`
+and its site from the `Caddyfile`, then run `neptuno init --services
+playwright`. `neptuno record` and `retest` add the files `tests/` lacks.
 
 #### Recordings
 
-A recording is a named folder of traces you keep on purpose, to watch a
-change working: every test it ran keeps its trace, passing or not. Ask
-Claude in the project folder to `/record` what you're working on, such as
-`/record paying with a saved card`: it looks at the repos' changes, finds
-the system tests that cover them, offers to write the ones missing, and
-records them (the `neptuno-record-tests` skill has the steps). Or record
-tests yourself:
+A recording is a named folder of integration tests' traces you keep on
+purpose, to watch a change working: every test it ran keeps its trace,
+passing or not. Ask Claude in the project folder to `/record` what you're
+working on, such as `/record paying with a saved card`: it looks at the
+repos' changes, finds the tests in `tests/` that cover them, offers to
+write the ones missing there, and records them (the `neptuno-record-tests`
+skill has the steps). Or record tests yourself, by their paths in
+`tests/`:
 
 ```sh
-neptuno record saved-cards --about "Paying with a saved card" shop -- bin/rails test test/system/checkout_test.rb:42 test/system/cards_test.rb
-neptuno record saved-cards api -- bin/rails test test/system/wallet_test.rb
-neptuno record saved-cards shared -- npx playwright test checkout.spec.ts
-neptuno record saved-cards        # record every run again
+neptuno record saved-cards --about "Paying with a saved card" checkout/saved-cards.spec.ts checkout.spec.ts:12
+neptuno record saved-cards        # the same tests again
 ```
 
-`neptuno record` runs the command as `neptuno exec <repo>` does, with
-`PLAYWRIGHT_TRACE=all`, and copies the traces it saved to
-`tests/recordings/<recording>/<repo>/`. `shared` runs it in the `playwright`
-service, in `tests/`, for [tests that span repos](#tests-that-span-repos);
-`npx playwright test` there gets `--trace on`, the traces folder as its
-output, and a reporter that saves each test's name, result and location in
-a `.json` beside its trace. A recording keeps one run per repo, so
-recording a repo again replaces that repo's traces in it. Its
-`recording.json` keeps `--about` and the commands, and is the one file
-there git doesn't ignore, so a team can share a recording's tests and each
-record it. The [Traces list](#traces-list) shows recordings first.
+`neptuno record` runs them as above and copies their traces to
+`tests/recordings/<recording>/`. Recording other tests replaces the
+recording's. Its `recording.json` keeps `--about` and the tests, and is the
+one file there git doesn't ignore, so a team can share a recording's tests
+and each record it. The [Traces list](#traces-list) shows recordings first.
 
 #### History
 
 Every test `neptuno record` runs, and every test you run again with
 `neptuno retest` or the dashboard's `r`, also goes to its history in
-`tests/history/<repo>/<test>/<run>/`: the trace, how the test went, and the
-commit the repo was at, with its branch and whether it had uncommitted
-changes. Each test keeps its last 20 runs, and git ignores them.
+`tests/history/<repo>/<test>/<run>/`: the trace, how the test went, and
+the commits the code was at, with each one's branch and whether it had
+uncommitted changes. An integration test's run keeps every repo's commit
+and the project's; a repo's own system test's, that repo's. Each test
+keeps its last 20 runs, and git ignores them.
 
 ```sh
+neptuno retest tests checkout.spec.ts:8
 neptuno retest shop test/system/checkout_test.rb:12
-neptuno retest shared checkout.spec.ts:8
 ```
 
 On a trace, `h` in the dashboard opens its test's history: each run with
-its result, its commit and where the result changed, and, for the run under
-the cursor, its failure and the commits since the run before. `enter`
-replays that run in the Trace Viewer, so you can step through how the page
-behaved at each commit.
-
-Projects that got the `playwright` service before recordings existed have a
-Trace Viewer that can't open them or past runs, and mount `tests/` read-only,
-so the tests that span repos can't run there; the dashboard says so. To update it, as
-above, delete the `playwright` service from `compose.yml` and its site from
-the `Caddyfile`, then run `neptuno init --services playwright`.
+its result, its commits and where the result changed, and, for the run
+under the cursor, its failure and the commits each repo gained since the
+run before. `enter` replays that run in the Trace Viewer, so you can step
+through how the page behaved at each commit.
 
 ## Starting services
 
@@ -741,8 +752,8 @@ service, or a `run: host` repo lists it under `depends_on` in
 `neptuno.yml`), a **Traces** list appears under the volumes. It has the
 Playwright traces those repos' system tests saved (see [Traces](#traces)):
 a folder per [recording](#recordings) first, then a folder per repo, by
-name, with a `shared/` folder last for the [tests that span
-repos](#tests-that-span-repos):
+name, with a `tests/` folder last for the [integration
+tests](#integration-tests):
 
 ```
 ▾ saved-cards/  recording, 3 traces, 1 failed
@@ -753,7 +764,7 @@ repos](#tests-that-span-repos):
     CheckoutTest#paying_by_card  ✗ failed  5m
     CartTest#adding              ✓ passed  2h
 ▸ shop/  4 traces
-▾ shared/  1 trace
+▾ tests/  1 trace
     checkout-across-apps-chromium  · trace  1h
 ```
 
@@ -946,7 +957,7 @@ folder how the project works, in formats more than one tool reads:
 | `.claude/settings.json` | Claude Code | the permission rules above |
 | `.claude/agents/<repo>.md` | Claude Code | each repo's subagent |
 | `.claude/commands/<repo>-<cmd>.md` | Claude Code | a wrapper per command a repo ships, run by its subagent |
-| `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](#recordings) the tests that show it |
+| `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](#recordings) the integration tests that show it |
 | `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo`, `neptuno-record-tests` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
 
 They are yours to edit: add your team's conventions to `AGENTS.md` and your

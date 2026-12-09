@@ -113,6 +113,24 @@ func (o *Orchestrator) Recordings() ([]Recording, error) {
 	return out, errors.Join(errs...)
 }
 
+// ClearRecording deletes a recording's traces, keeping its folder.
+func (o *Orchestrator) ClearRecording(name string) error {
+	dir := o.Project.Path(RecordingFolder(name))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if e.IsDir() {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // SetRun puts run in rec, in place of its earlier run of the same repo, so
 // a recording keeps one run per repo.
 func (rec *Recording) SetRun(run RecordRun) {

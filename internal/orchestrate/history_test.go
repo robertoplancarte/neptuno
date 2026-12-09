@@ -63,10 +63,11 @@ func TestHistoryKeepsRunsWithTheirCommits(t *testing.T) {
 	}
 	var got []string
 	for _, h := range hist {
-		if h.Commit == nil {
-			t.Fatalf("%s has no commit", h.Run)
+		c, ok := h.Commits["shop"]
+		if !ok || len(h.Commits) != 1 {
+			t.Fatalf("%s has commits %v", h.Run, h.Commits)
 		}
-		got = append(got, fmt.Sprintf("%s %s %s %s", h.Test, h.Result, h.Commit.Short(), h.Commit.Subject))
+		got = append(got, fmt.Sprintf("%s %s %s %s", h.Test, h.Result, c.Short(), c.Subject))
 	}
 	want := []string{
 		"CheckoutTest#test_paying passed " + second[:7] + " Fix paying",
@@ -115,14 +116,44 @@ func TestSharedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "cd /tests && npx playwright test checkout.spec.ts:8 --trace on --output tmp/playwright-traces --reporter list,./tmp/neptuno-reporter.cjs"
+	want := "cd /tests && { [ -d node_modules ] || [ ! -f package.json ] || npm install --no-audit --no-fund; } && npx playwright test checkout.spec.ts:8 --trace on --output tmp/playwright-traces --reporter list,./tmp/neptuno-reporter.cjs"
 	if len(got) != 3 || got[2] != want {
 		t.Errorf("SharedRun = %q, want %q", got, want)
 	}
 	if b, err := os.ReadFile(o.Project.Path("tests/tmp/neptuno-reporter.cjs")); err != nil || !strings.Contains(string(b), "onTestEnd") {
 		t.Errorf("reporter: %v", err)
 	}
-	if got, _ := o.SharedRun([]string{"npm test"}); got[2] != "cd /tests && npm test" {
+	// tests/ gets the files it starts with.
+	for _, f := range []string{"tests/package.json", "tests/playwright.config.ts", "tests/support/apps.ts"} {
+		if _, err := os.Stat(o.Project.Path(f)); err != nil {
+			t.Error(err)
+		}
+	}
+	if got, _ := o.SharedRun([]string{"npm test"}); !strings.HasSuffix(got[2], "} && npm test") {
 		t.Errorf("SharedRun of a shell command = %q", got)
+	}
+}
+
+func TestHistoryOfAnIntegrationTestKeepsEveryRepoCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	o := tracesProject(t)
+	for _, dir := range []string{o.Project.Path("repos/shop"), o.Project.Root} {
+		gitIn(t, dir, "init", "-q", "-b", "main")
+		gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "Start")
+	}
+	list, _ := readTraces(SharedTraces, o.Project.Path(TracesFolder(SharedTraces)), maxTraceDepth)
+	if err := o.ArchiveTraces(SharedTraces, list); err != nil {
+		t.Fatal(err)
+	}
+	hist, _ := o.History()
+	if len(hist) != 1 {
+		t.Fatalf("history = %+v", hist)
+	}
+	c := hist[0].Commits
+	// shop and the project are in git; api and docs aren't.
+	if _, ok := c["shop"]; !ok || len(c) != 2 || c[SharedTraces].Subject != "Start" {
+		t.Errorf("commits = %+v", c)
 	}
 }

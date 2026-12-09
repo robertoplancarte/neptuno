@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -71,12 +72,35 @@ func (m *dashboard) historyKeyPress(key string) tea.Cmd {
 	return nil
 }
 
-// commitLabel names the commit a run was at, such as
-// "abc1234 Fix paying (main) +changes".
-func commitLabel(c *orchestrate.Commit) string {
-	if c == nil {
-		return labelStyle.Render("no commit: not in git")
+// commitName names a key of a run's Commits: a repo, or the project.
+func commitName(key string) string {
+	if key == orchestrate.SharedTraces {
+		return "project"
 	}
+	return key
+}
+
+// commitKeys are a run's Commits' keys, repos by name, then the project.
+func commitKeys(c map[string]orchestrate.Commit) []string {
+	keys := make([]string, 0, len(c))
+	for k := range c {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		if (a == orchestrate.SharedTraces) != (b == orchestrate.SharedTraces) {
+			if a == orchestrate.SharedTraces {
+				return 1
+			}
+			return -1
+		}
+		return compareNames(a, b)
+	})
+	return keys
+}
+
+// commitLabel names one commit, such as "abc1234 Fix paying (main)
+// +uncommitted".
+func commitLabel(c orchestrate.Commit) string {
 	s := c.Short() + " " + c.Subject
 	if c.Branch != "" {
 		s += labelStyle.Render(" (" + c.Branch + ")")
@@ -87,17 +111,40 @@ func commitLabel(c *orchestrate.Commit) string {
 	return s
 }
 
-// commitsBetween are the commits from an older run's commit to a newer's,
-// cached.
-func (m *dashboard) commitsBetween(h *historyView, older, newer orchestrate.Trace) []string {
-	if older.Commit == nil || newer.Commit == nil || m.opts.CommitsBetween == nil {
+// commitsLabel names a run's commits on one line: its repo's commit, or,
+// for a run across repos, each repo's SHA.
+func commitsLabel(r orchestrate.Trace) string {
+	if len(r.Commits) == 0 {
+		return labelStyle.Render("no commit: not in git")
+	}
+	if c, ok := r.Commits[r.Repo]; ok && len(r.Commits) == 1 {
+		return commitLabel(c)
+	}
+	var parts []string
+	dirty := false
+	for _, k := range commitKeys(r.Commits) {
+		c := r.Commits[k]
+		parts = append(parts, commitName(k)+" "+c.Short())
+		dirty = dirty || c.Dirty
+	}
+	s := strings.Join(parts, labelStyle.Render(" · "))
+	if dirty {
+		s += warnStyle.Render(" +uncommitted")
+	}
+	return s
+}
+
+// commitsBetween are a repo's commits from an older run's commit to a
+// newer's, cached.
+func (m *dashboard) commitsBetween(h *historyView, repo, from, to string) []string {
+	if m.opts.CommitsBetween == nil {
 		return nil
 	}
-	k := older.Commit.SHA + ".." + newer.Commit.SHA
+	k := repo + " " + from + ".." + to
 	if list, ok := h.between[k]; ok {
 		return list
 	}
-	list, err := m.opts.CommitsBetween(h.repo, older.Commit.SHA, newer.Commit.SHA)
+	list, err := m.opts.CommitsBetween(repo, from, to)
 	if err != nil {
 		list = []string{"(" + err.Error() + ")"}
 	}
@@ -106,8 +153,8 @@ func (m *dashboard) commitsBetween(h *historyView, older, newer orchestrate.Trac
 }
 
 // historyPanel shows the open history: every run with its result and
-// commit, and, for the run under the cursor, its failure and the commits
-// since the run before it.
+// commits, and, for the run under the cursor, its failure and the commits
+// each repo gained since the run before it.
 func (m *dashboard) historyPanel(width int) string {
 	h := m.historyOpen
 	runs := m.testHistory(h.repo, h.test)
@@ -123,7 +170,7 @@ func (m *dashboard) historyPanel(width int) string {
 			changed = warnStyle.Render(fmt.Sprintf("%-13s", "← was "+runs[i+1].Result))
 		}
 		when := fmt.Sprintf("%-5s", strings.TrimSuffix(relative(m.now().Sub(r.Finished)), " ago"))
-		line := mark + labelStyle.Render(when) + " " + resultStyle(r)(fmt.Sprintf("%-9s", resultLabel(r))) + " " + changed + " " + commitLabel(r.Commit)
+		line := mark + labelStyle.Render(when) + " " + resultStyle(r)(fmt.Sprintf("%-9s", resultLabel(r))) + " " + changed + " " + commitsLabel(r)
 		lines = append(lines, ansi.Truncate(line, width, "…"))
 	}
 	if h.cursor < len(runs) {
@@ -133,8 +180,16 @@ func (m *dashboard) historyPanel(width int) string {
 			lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
 		}
 		add("Ran", r.Finished.Local().Format("Mon Jan 2 2006 15:04:05")+labelStyle.Render(fmt.Sprintf(" · %.1fs", r.Duration.Seconds())))
-		if r.Commit != nil {
-			add("Commit", r.Commit.SHA)
+		for i, k := range commitKeys(r.Commits) {
+			label := ""
+			if i == 0 {
+				label = "Commits"
+			}
+			name := ""
+			if len(r.Commits) > 1 {
+				name = fmt.Sprintf("%-10s", commitName(k))
+			}
+			add(label, ansi.Truncate(name+commitLabel(r.Commits[k]), max(20, width-11), "…"))
 		}
 		if r.Failure != "" {
 			for i, l := range strings.Split(ansi.Wordwrap(r.Failure, max(20, width-11), ""), "\n") {
@@ -146,20 +201,7 @@ func (m *dashboard) historyPanel(width int) string {
 			}
 		}
 		if h.cursor+1 < len(runs) {
-			older := runs[h.cursor+1]
-			between := m.commitsBetween(h, older, r)
-			switch {
-			case older.Commit == nil || r.Commit == nil:
-			case older.Commit.SHA == r.Commit.SHA:
-				lines = append(lines, "", labelStyle.Render("Same commit as the run before"+map[bool]string{true: "; only uncommitted changes differ.", false: "."}[r.Commit.Dirty || older.Commit.Dirty]))
-			case len(between) == 0:
-				lines = append(lines, "", labelStyle.Render("Not a descendant of the run before's commit "+older.Commit.Short()+", such as after a rebase or a switch of branch."))
-			default:
-				lines = append(lines, "", labelStyle.Render(fmt.Sprintf("Commits since the run before (%s):", older.Commit.Short())))
-				for _, c := range between {
-					lines = append(lines, "  "+ansi.Truncate(c, width-2, "…"))
-				}
-			}
+			lines = append(lines, m.changesSince(h, runs[h.cursor+1], r, width)...)
 		}
 		if why := m.cantOpen(r); why != "" {
 			lines = append(lines, "", warningLine(why))
@@ -167,6 +209,38 @@ func (m *dashboard) historyPanel(width int) string {
 	}
 	lines = append(lines, "", labelStyle.Render("↑↓ choose · enter replays that run · y copies its link · esc back"))
 	return strings.Join(lines, "\n")
+}
+
+// changesSince says what changed in the code from an older run to a newer
+// one: the commits each repo gained, or that nothing was committed.
+func (m *dashboard) changesSince(h *historyView, older, newer orchestrate.Trace, width int) []string {
+	var lines []string
+	moved := false
+	for _, k := range commitKeys(newer.Commits) {
+		was, ok := older.Commits[k]
+		now := newer.Commits[k]
+		if !ok || was.SHA == now.SHA {
+			continue
+		}
+		moved = true
+		name := ""
+		if len(newer.Commits) > 1 {
+			name = " in " + commitName(k)
+		}
+		between := m.commitsBetween(h, k, was.SHA, now.SHA)
+		if len(between) == 0 {
+			lines = append(lines, "", labelStyle.Render("Moved"+name+" from "+was.Short()+" to "+now.Short()+", not a descendant: a rebase or another branch."))
+			continue
+		}
+		lines = append(lines, "", labelStyle.Render(fmt.Sprintf("Commits%s since the run before (%s):", name, was.Short())))
+		for _, c := range between {
+			lines = append(lines, "  "+ansi.Truncate(c, width-2, "…"))
+		}
+	}
+	if !moved && len(newer.Commits) > 0 {
+		lines = append(lines, "", labelStyle.Render("No new commits since the run before; only uncommitted changes can differ."))
+	}
+	return lines
 }
 
 // historySummary is a test's history in a line for its trace's panel, such

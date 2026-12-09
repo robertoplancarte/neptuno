@@ -59,7 +59,7 @@ func TestTraceActionsRunTestsAgain(t *testing.T) {
 		t.Error("a trace with no location can be run again")
 	}
 	shared := m.traceRerun(orchestrate.Trace{Repo: orchestrate.SharedTraces, Test: "x", Location: "a.spec.ts:1"})
-	if !reflect.DeepEqual(shared.args, []string{"retest", "shared", "a.spec.ts:1"}) || shared.targets[0] != "playwright" {
+	if !reflect.DeepEqual(shared.args, []string{"retest", "tests", "a.spec.ts:1"}) || shared.targets[0] != "playwright" {
 		t.Errorf("a shared trace runs again with %+v", shared)
 	}
 }
@@ -122,13 +122,13 @@ func TestTraceActionsDelete(t *testing.T) {
 func TestTraceHistory(t *testing.T) {
 	m, opened, _ := newRecordingsDashboard(t, true)
 	m.height = 60
-	commit := func(sha, subject string, dirty bool) *orchestrate.Commit {
-		return &orchestrate.Commit{SHA: sha, Subject: subject, Branch: "main", Dirty: dirty}
+	commit := func(sha, subject string, dirty bool) map[string]orchestrate.Commit {
+		return map[string]orchestrate.Commit{"api": {SHA: sha, Subject: subject, Branch: "main", Dirty: dirty}}
 	}
-	run := func(result, ago string, c *orchestrate.Commit, failure string) orchestrate.Trace {
+	run := func(result, ago string, c map[string]orchestrate.Commit, failure string) orchestrate.Trace {
 		d, _ := time.ParseDuration(ago)
 		return orchestrate.Trace{Repo: "api", Test: "CheckoutTest#test_paying_by_card", Result: result, Failure: failure,
-			Run: "api/CheckoutTest_test_paying_by_card/" + ago, File: "trace.zip", Finished: m.now().Add(-d), Commit: c}
+			Run: "api/CheckoutTest_test_paying_by_card/" + ago, File: "trace.zip", Finished: m.now().Add(-d), Commits: c}
 	}
 	m.opts.History = func() ([]orchestrate.Trace, error) {
 		return []orchestrate.Trace{

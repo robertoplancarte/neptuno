@@ -17,27 +17,23 @@ import (
 func newRecordCommand() *cobra.Command {
 	var about string
 	cmd := &cobra.Command{
-		Use:   "record <recording> [<repo|shared> -- <command...>]",
-		Short: "Run browser tests and keep their Playwright traces in a named recording",
-		Long: "Runs a repo's browser tests with PLAYWRIGHT_TRACE=all, so passing tests keep\n" +
-			"their traces too, and copies the traces the run saved into\n" +
-			"tests/recordings/<recording>/<repo>. The dashboard's Traces list shows each\n" +
+		Use:   "record <recording> [<test file[:line]>...]",
+		Short: "Run integration tests and keep their Playwright traces in a named recording",
+		Long: "Runs Playwright integration tests in tests/, the project's tests that drive\n" +
+			"its apps together, and keeps every test's trace, passing or not, in\n" +
+			"tests/recordings/<recording>. The dashboard's Traces list shows each\n" +
 			"recording as a folder, and enter replays a test in Playwright's Trace\n" +
 			"Viewer: every step with its screenshot, the page, console and network.\n\n" +
-			"The command runs as neptuno exec <repo> runs it. With shared in place of a\n" +
-			"repo, it runs in the playwright service, in tests/, for tests that span\n" +
-			"repos; npx playwright test there gets --trace on and a reporter that saves\n" +
-			"where each test is.\n\n" +
+			"The tests run with npx playwright test in the playwright service, in\n" +
+			"tests/, which installs tests/package.json the first time, with --trace on\n" +
+			"and a reporter that saves each test's name, result, location and tags.\n" +
 			"Every test's trace also goes to its history in tests/history, with the\n" +
-			"commit the repo is at, which the dashboard shows.\n\n" +
-			"A recording keeps one run per repo: recording a repo again replaces its\n" +
-			"earlier traces there, and other repos' stay. With no command, every run\n" +
-			"the recording has is recorded again. tests/recordings/<recording>/recording.json\n" +
-			"keeps the runs and --about, which says what the recording shows.\n\n" +
-			"Exits with a failed run's status, after keeping its traces.",
-		Example: "  neptuno record saved-cards shop -- bin/rails test test/system/checkout_test.rb:12 test/system/cards_test.rb\n" +
-			"  neptuno record saved-cards --about \"Paying with a saved card\" api -- bin/rails test test/system/wallet_test.rb\n" +
-			"  neptuno record saved-cards shared -- npx playwright test checkout.spec.ts\n" +
+			"commit the project is at, which the dashboard shows.\n\n" +
+			"Recording again replaces the recording's tests and traces. With no tests,\n" +
+			"the same tests are recorded again. tests/recordings/<recording>/recording.json\n" +
+			"keeps them and --about, which says what the recording shows.\n\n" +
+			"Exits with the tests' status, after keeping their traces.",
+		Example: "  neptuno record saved-cards --about \"Paying with a saved card\" checkout.spec.ts:12 cards.spec.ts\n" +
 			"  neptuno record saved-cards",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,27 +54,18 @@ func newRecordCommand() *cobra.Command {
 				rec.About = about
 			}
 
-			var runs []orchestrate.RecordRun
+			runs := rec.Runs
 			if len(args) == 1 {
 				if !exists || len(rec.Runs) == 0 {
-					return fmt.Errorf("there is no recording %s to record again; name a repo and the tests to run, such as: neptuno record %s shop -- bin/rails test test/system/checkout_test.rb", name, name)
+					return fmt.Errorf("there is no recording %s to record again; name the tests in tests/ to record, such as: neptuno record %s checkout.spec.ts:12", name, name)
 				}
-				runs = rec.Runs
 			} else {
-				repo, command := args[1], args[2:]
-				if dash := cmd.ArgsLenAtDash(); dash > 2 {
-					return fmt.Errorf("put the repo, then --, then the command: neptuno record %s %s -- <command...>", name, repo)
+				runs = []orchestrate.RecordRun{{Repo: orchestrate.SharedTraces, Command: orchestrate.RetestCommand(orchestrate.SharedTraces, args[1:])}}
+				// A recording holds one set of tests: drop an earlier run's.
+				rec.Runs = nil
+				if err := o.ClearRecording(name); err != nil {
+					return err
 				}
-				if repo == "shared" {
-					repo = orchestrate.SharedTraces
-				}
-				if repo != orchestrate.SharedTraces && !o.Project.IsRepo(repo) {
-					return fmt.Errorf("no repo named %q; neptuno status lists them, and shared runs tests that span repos in tests/", repo)
-				}
-				if len(command) == 0 {
-					return fmt.Errorf("name the command that runs the tests, such as: neptuno record %s %s -- bin/rails test test/system/checkout_test.rb", name, args[1])
-				}
-				runs = []orchestrate.RecordRun{{Repo: repo, Command: command}}
 			}
 
 			out := cmd.ErrOrStderr()
@@ -115,7 +102,6 @@ func newRecordCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&about, "about", "", "what the recording shows, such as the feature being worked on")
-	// Flags may come anywhere before --; everything after it is the command.
 	return cmd
 }
 
@@ -145,7 +131,7 @@ func (e exitStatus) Error() string { return fmt.Sprintf("the tests exited with s
 // the command's exit status.
 func runAndKeep(o *orchestrate.Orchestrator, out io.Writer, repo string, command []string) ([]orchestrate.Trace, int, error) {
 	if repo == orchestrate.SharedTraces && !o.RecordingsServed() {
-		return nil, 0, errors.New("compose.yml's playwright service predates running the tests that span repos in it; see Recordings in Neptuno's README to update it")
+		return nil, 0, errors.New("compose.yml's playwright service predates running the integration tests in tests/ in it; see Recordings in Neptuno's README to update it")
 	}
 	before := o.SnapshotTraces(repo)
 	status, err := runRecorded(o, orchestrate.RecordRun{Repo: repo, Command: command})
@@ -200,17 +186,17 @@ var runRecorded = func(o *orchestrate.Orchestrator, run orchestrate.RecordRun) (
 
 func newRetestCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "retest <repo|shared> <test location...>",
+		Use:   "retest <repo|tests> <test location...>",
 		Short: "Run browser tests again, keeping their traces in each test's history",
 		Long: "Runs tests by their file and line with PLAYWRIGHT_TRACE=all, so each keeps its\n" +
 			"Playwright trace, and adds every trace to its test's history in\n" +
 			"tests/history, with the commit the repo is at. A repo's tests run with\n" +
-			"bin/rails test where neptuno exec runs them; with shared, the tests that\n" +
+			"bin/rails test where neptuno exec runs them; with tests, the integration tests that\n" +
 			"span repos run with npx playwright test in the playwright service, in\n" +
 			"tests/. The dashboard's r runs this, and its h shows a test's history.\n\n" +
 			"Exits with the tests' status.",
 		Example: "  neptuno retest shop test/system/checkout_test.rb:12\n" +
-			"  neptuno retest shared checkout.spec.ts:8 cart.spec.ts",
+			"  neptuno retest tests checkout.spec.ts:8 cart.spec.ts",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
@@ -219,11 +205,11 @@ func newRetestCommand() *cobra.Command {
 			}
 			o.Runner = orchestrate.ExecRunner{Out: cmd.ErrOrStderr(), Err: cmd.ErrOrStderr()}
 			repo := args[0]
-			if repo == "shared" {
+			if repo == "tests" || repo == "shared" {
 				repo = orchestrate.SharedTraces
 			}
 			if repo != orchestrate.SharedTraces && !o.Project.IsRepo(repo) {
-				return fmt.Errorf("no repo named %q; neptuno status lists them, and shared runs tests that span repos in tests/", args[0])
+				return fmt.Errorf("no repo named %q; neptuno status lists them, and tests runs the integration tests in tests/", args[0])
 			}
 			out := cmd.ErrOrStderr()
 			traces, status, err := runAndKeep(o, out, repo, orchestrate.RetestCommand(repo, args[1:]))

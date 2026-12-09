@@ -43,39 +43,40 @@ func TestRecord(t *testing.T) {
 	root := execProject(t)
 	saved := runRecorded
 	t.Cleanup(func() { runRecorded = saved })
+	shared := orchestrate.SharedTraces
 
-	runs, out, err := runRecord(t, root, map[string][]string{"web": {"A.zip", "B.zip"}}, 0,
-		"saved-cards", "--about", "Paying with a saved card", "web", "--", "bin/rails", "test", "test/system/a_test.rb")
+	runs, out, err := runRecord(t, root, map[string][]string{shared: {"pays/trace.zip", "fails/trace.zip"}}, 0,
+		"saved-cards", "--about", "Paying with a saved card", "checkout.spec.ts:12", "cards.spec.ts")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if len(runs) != 1 || runs[0].Repo != "web" || strings.Join(runs[0].Command, " ") != "bin/rails test test/system/a_test.rb" {
+	if len(runs) != 1 || runs[0].Repo != shared || strings.Join(runs[0].Command, " ") != "npx playwright test checkout.spec.ts:12 cards.spec.ts" {
 		t.Errorf("ran %+v", runs)
 	}
-	if !strings.Contains(out, "Kept 2 traces in tests/recordings/saved-cards/web") {
+	if !strings.Contains(out, "Kept 2 traces in tests/recordings/saved-cards") {
 		t.Errorf("output:\n%s", out)
 	}
-	if _, err := os.Stat(filepath.Join(root, "tests/recordings/saved-cards/web/B.zip")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "tests/recordings/saved-cards/_shared/fails/trace.zip")); err != nil {
 		t.Error(err)
 	}
 
-	// A failing shared run keeps its traces and exits non-zero.
-	_, out, err = runRecord(t, root, map[string][]string{orchestrate.SharedTraces: {"x-chromium/trace.zip"}}, 1,
-		"saved-cards", "shared", "--", "npx playwright test --trace on")
+	// Recording other tests replaces them; a failure keeps its traces and
+	// exits non-zero.
+	_, out, err = runRecord(t, root, map[string][]string{shared: {"wallet/trace.zip"}}, 1, "saved-cards", "wallet.spec.ts")
 	var status exitStatus
 	if !errors.As(err, &status) || status != 1 {
 		t.Errorf("err = %v, want exit status 1\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(root, "tests/recordings/saved-cards/_shared/x-chromium/trace.zip")); err != nil {
-		t.Error(err)
+	if _, err := os.Stat(filepath.Join(root, "tests/recordings/saved-cards/_shared/fails/trace.zip")); !os.IsNotExist(err) {
+		t.Errorf("the earlier tests' traces stayed: %v", err)
 	}
 
-	// With no command, every run is recorded again.
-	runs, out, err = runRecord(t, root, map[string][]string{"web": {"A.zip"}}, 0, "saved-cards")
+	// With no tests, the same ones are recorded again.
+	runs, out, err = runRecord(t, root, nil, 0, "saved-cards")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if len(runs) != 2 || runs[0].Repo != "web" || runs[1].Repo != orchestrate.SharedTraces {
+	if len(runs) != 1 || strings.Join(runs[0].Command, " ") != "npx playwright test wallet.spec.ts" {
 		t.Errorf("recorded again %+v", runs)
 	}
 	b, _ := os.ReadFile(filepath.Join(root, "tests/recordings/saved-cards/recording.json"))
@@ -92,10 +93,8 @@ func TestRecordRefusesBadArguments(t *testing.T) {
 	saved := runRecorded
 	t.Cleanup(func() { runRecorded = saved })
 	for _, args := range [][]string{
-		{"../x", "web", "--", "true"},
+		{"../x", "a.spec.ts"},
 		{"new"},
-		{"new", "nope", "--", "true"},
-		{"new", "web"},
 	} {
 		if runs, out, err := runRecord(t, root, nil, 0, args...); err == nil || len(runs) > 0 {
 			t.Errorf("record %q ran %v\n%s", args, runs, out)
@@ -122,7 +121,7 @@ func TestRetest(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetArgs([]string{"shared", "a.spec.ts:3"})
+	cmd.SetArgs([]string{"tests", "a.spec.ts:3"})
 	err := cmd.Execute()
 	var status exitStatus
 	if !errors.As(err, &status) {

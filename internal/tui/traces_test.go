@@ -202,13 +202,13 @@ func TestDashboardNestsTracesInFolders(t *testing.T) {
 		}
 	}
 	want := []string{"api/", "CheckoutTest#test_paying_by_card", "CartTest#test_adding",
-		"shop/", "SearchTest#test_finding", "shared/", "checkout-across-apps-chromium"}
+		"shop/", "SearchTest#test_finding", "tests/", "checkout-across-apps-chromium"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("Traces list = %q, want %q", got, want)
 	}
 	key(m, "tab", "tab")
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"Traces 4", "▾ api/  2 traces, 1 failed", "▾ shop/  1 trace, 1 failed", "▾ shared/  1 trace"} {
+	for _, want := range []string{"Traces 4", "▾ api/  2 traces, 1 failed", "▾ shop/  1 trace, 1 failed", "▾ tests/  1 trace"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
@@ -245,7 +245,7 @@ func TestDashboardNestsTracesInFolders(t *testing.T) {
 		t.Fatalf("cursor %d is not on the shared trace", m.cursor)
 	}
 	view = ansi.Strip(m.View())
-	for _, want := range []string{"Folder     shared (tests that span repos)", "tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip"} {
+	for _, want := range []string{"Folder     tests (integration tests, in tests/)", "tests/tmp/playwright-traces/checkout-across-apps-chromium/trace.zip"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("shared trace panel missing %q:\n%s", want, view)
 		}
@@ -273,7 +273,7 @@ func TestDashboardShowsSharedTracesWithoutPlaywrightRepos(t *testing.T) {
 	}
 	m.width, m.height = 140, 40
 	m.Update(m.loadTraces()())
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "▾ shared/  1 trace") {
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "▾ tests/  1 trace") {
 		t.Errorf("shared traces don't show without a Playwright repo:\n%s", view)
 	}
 }
