@@ -1,127 +1,80 @@
 ---
 name: neptuno-system-tests
-description: Set up, run or debug a repo's browser (system) tests against the project's shared Playwright service, including apps that serve subdomains or custom domains (multitenant apps), and keeping or reading Playwright traces. Use when system tests can't reach the app, a host doesn't resolve, or you need a trace of a test.
+description: Set up, run or debug a repo's browser (system) tests against the project's shared Playwright service, including apps that serve subdomains or custom domains (multitenant apps), and saving or reading Playwright traces. Use when a repo's tests should use the shared browsers, can't reach the app, a host doesn't resolve, or you need a trace of a test.
 ---
 
 # Browser tests in {{.Name}}
 
-Repos' system tests drive Chromium in the `playwright` service, through its
-server at `PLAYWRIGHT_SERVER_URL` (`ws://playwright:3000/`). The browser is
-in that container, not the repo's, so two things differ from a laptop:
+Neptuno doesn't set up testing inside repos. Each repo's tests are what its
+developers chose: read the repo's own setup (Gemfile, `package.json`,
+`test/`, `spec/`, its README) and follow it. Change how a repo tests only
+when asked.
 
-- **The app under test** runs in the repo's container. Its test server
-  listens on `0.0.0.0`, and the browser reaches it by the repo's compose
-  name, `SYSTEM_TESTS_HOST` (such as `http://shop:<port>`), never
-  `localhost`.
+A repo can drive Chromium in the project's `playwright` service instead of
+installing browsers in its own image. Add the service with
+`neptuno init --services playwright` if `compose.yml` lacks it. Its server
+is at `PLAYWRIGHT_SERVER_URL` (`ws://playwright:3000/`), and the client
+must match its minor version, which the service's image tag in
+`compose.yml` shows. The browser is in that container, not the repo's, so
+two things differ from a laptop:
+
+- **The app under test** runs in the repo's container. Its test server must
+  listen on `0.0.0.0`, and the browser reaches it by the repo's compose
+  name (such as `http://shop:<port>`), never `localhost`. A setting such as
+  `SYSTEM_TESTS_HOST=<repo>` in `environments/<repo>/base.env` keeps that
+  name out of the code.
 - **Hosts the app serves**, such as `acme.example.com` or
   `acme.shop.localhost`, resolve nowhere in that container, and the
   Playwright server drops Chromium flags such as `--host-resolver-rules`.
-  So the browser sends every request through a proxy instead: see below.
 
-## Run them
-
-```sh
-neptuno exec <repo> -- bin/rails test:system
-neptuno exec <repo> -- bin/rails test test/system/checkout_test.rb:42
-```
-
-`neptuno up <repo>` or `exec` starts the `playwright` service too. If the
-app returns 502s right after `neptuno restart`, wait until
-`http://<repo>.localhost/up` answers before running tests.
+Add `playwright` to the repo's `depends_on` in `compose.yml` so
+`neptuno up <repo>` and `neptuno exec <repo>` start it too, and run the
+tests the repo's way, such as `neptuno exec <repo> -- bin/rails test:system`.
+If the app returns 502s right after `neptuno restart`, wait until
+`http://<repo>.localhost/up` answers.
 
 ## Subdomains and custom domains
 
-Rails repos made with the `playwright` option have
-`test/application_system_test_case.rb`, which picks the test server's port
-up front and starts a small proxy in the test process. The browser uses it
-as its HTTP proxy, passed to the Playwright server in the
-`launch-options` of the server URL, and it hands every request to the app
-under test whatever its host, WebSockets (Action Cable) included. So tests
-visit real-looking hosts with no DNS:
-
-```ruby
-visit "http://acme.example.com/"          # Capybara adds the port
-assert_text "Acme"
-```
-
-Rails sees `request.host == "acme.example.com"`, so subdomain and
-custom-domain routing work as in production. Point any URL the app builds
-for itself (mailer `default_url_options`, tenant domains) at the same hosts.
-
-The catch: outside sites (CDNs, fonts, third-party scripts) reach the app
-too, and HTTPS ones fail. The proxy is set by env in `environments/<repo>/`
-or per run:
-
-| Env | Effect |
-| --- | --- |
-| `SYSTEM_TESTS_PROXY=off` | no proxy; only `SYSTEM_TESTS_HOST` reaches the app |
-| `SYSTEM_TESTS_PROXY_BYPASS=*.googleapis.com,cdn.example.net` | those hosts go direct, comma-separated, `*` wildcards allowed |
-
-For a repo that predates this, copy the top half of that file (the
-`SystemTestsProxy` class and the `register_driver` block) from a new app
-made with `neptuno add <name> --stack rails --with playwright`.
-
-### RSpec
-
-The same setup works in `spec/support/system.rb`: keep the proxy class,
-`register_driver`, `server_host`, `app_host` and `always_include_port` as
-they are, and drive it per system spec:
-
-```ruby
-RSpec.configure do |config|
-  config.before(type: :system) { driven_by :playwright_server }
-end
-```
-
-### Other stacks
-
-The idea carries over: pick the test server's port, run a proxy that
-forwards every request (and tunnels `CONNECT`) to it, and connect with
+Make the app under test the browser's HTTP proxy: pick the test server's
+port up front, run a small proxy in the test process that forwards every
+request (and tunnels `CONNECT`, for WebSockets) to it, and connect with
 `PLAYWRIGHT_SERVER_URL` plus
 `?launch-options={"proxy":{"server":"http://<repo>:<proxy port>"}}`
-(URL-encoded). Node's `chromium.connect()` takes that URL as is.
+(URL-encoded); the Playwright server launches the browser with them.
+Then a test can visit `http://acme.example.com/` and the app sees that
+host, as in production. Outside sites (CDNs, fonts) then reach the app too
+and HTTPS ones fail, so give the proxy a bypass list for the hosts tests
+need. Node's `chromium.connect()` takes that URL as is; in Ruby,
+`capybara-playwright-driver` takes it as `browser_server_endpoint_url`.
 
 ## Traces
 
-Each system test records a Playwright trace: every action with a screenshot,
-the DOM, console and network. They land in
-`repos/<repo>/tmp/playwright-traces/<test>.zip` with a `.json` beside it,
-and `http://playwright.localhost/trace/` opens them.
+A repo's tests that save Playwright traces to
+`repos/<repo>/tmp/playwright-traces/<test>.zip`, each with a `.json`
+beside it, plug into Neptuno's trace tools: `http://playwright.localhost/trace/`
+opens them, and `neptuno retest <repo> <file:line>...` runs those tests with
+`PLAYWRIGHT_TRACE=all` and keeps each trace in the test's history. The
+`.json` holds `test`, `result` (`passed`, `failed`, `error` or `skipped`),
+`location` (`file:line`), `finished_at`, `duration` in seconds and
+`failure`. A suite that honors `PLAYWRIGHT_TRACE` (`all`, `failed`, `off`)
+lets `retest` ask for every test's trace.
 
 Integration tests that drive the apps together, such as a flow that signs
 up in one app and checks out in another, are `@playwright/test` specs in
 `tests/` at the project root, not in any one repo, and no CI runs them; the
 `neptuno-record-tests` skill covers writing, running and recording them.
-Their traces land in `tests/tmp/playwright-traces`.
-
-| `PLAYWRIGHT_TRACE` | Keeps |
-| --- | --- |
-| `failed` (default) | traces of tests that fail or error, and of tests declared with `trace: true` |
-| `all` | every test's trace |
-| `off` | none, and nothing is recorded |
-
-To keep a passing test's trace without changing the env, tag it:
-
-```ruby
-test "checkout", trace: true do
-  # ...
-end
-```
-
-In RSpec, `it "checks out", trace: true do` with the same check in the
-`after` hook that saves traces: `example.metadata[:trace]`.
 
 ## When it doesn't work
 
-1. `Errno::ECONNREFUSED` or a blank page at `http://<repo>:<port>`: the
-   test server isn't on `0.0.0.0`, or `SYSTEM_TESTS_HOST` isn't the repo's
-   compose name. Check with `neptuno env show <repo>`.
+1. `ECONNREFUSED` or a blank page at `http://<repo>:<port>`: the test
+   server isn't on `0.0.0.0`, or the tests use a host other than the repo's
+   compose name. Check the env with `neptuno env show <repo>`.
 2. A connection error about the Playwright version: the test client must
-   match the server's minor version (`playwright-ruby-client` pins it).
-3. An outside asset fails to load: add its host to
-   `SYSTEM_TESTS_PROXY_BYPASS`.
+   match the server's minor version.
+3. An outside asset fails to load through the proxy: add its host to the
+   bypass list.
 4. The browser hits the wrong server for a host: the proxy is off, or the
-   test builds a URL with an explicit port other than Capybara's.
+   test builds a URL with a port other than the test server's.
 
 To watch a change work in the browser, record the integration tests in
 `tests/` that cover it with `neptuno record`: the `neptuno-record-tests`

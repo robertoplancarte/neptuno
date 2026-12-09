@@ -45,16 +45,16 @@ func TestAddFormBuildsTheAddCommand(t *testing.T) {
 	if !m.form.on["tailwind"] || m.form.on["action_text"] {
 		t.Errorf("rails options did not start at their defaults: %v", m.form.on)
 	}
-	// Options are sorted by name: action_text, mailpit, playwright,
+	// Options are sorted by name: action_text, mailpit,
 	// storage_s3, tailwind.
-	key(m, "down", " ", "down", "down", "down", "down", " ")
+	key(m, "down", " ", "down", "down", "down", " ")
 	view := m.View()
 	for _, want := range []string{"Add a repo", "shop", "rails", "[x] action_text", "[ ] tailwind", "Active Storage"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("form view missing %q:\n%s", want, view)
 		}
 	}
-	want := []string{"add", "shop", "git@github.com:acme/shop.git", "--stack", "rails", "--with", "action_text,mailpit", "--without", "playwright,storage_s3,tailwind"}
+	want := []string{"add", "shop", "git@github.com:acme/shop.git", "--stack", "rails", "--with", "action_text,mailpit", "--without", "storage_s3,tailwind"}
 	if got := m.form.args(); !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %q\nwant   %q", got, want)
 	}
@@ -207,12 +207,12 @@ func TestAddFormTicksTheStackDefaults(t *testing.T) {
 	for m.form.current().Name != "rails" {
 		key(m, "right")
 	}
-	want := map[string]bool{"mailpit": true, "tailwind": true, "action_text": false, "storage_s3": false, "playwright": false}
+	want := map[string]bool{"mailpit": true, "tailwind": true, "action_text": false, "storage_s3": false}
 	if !reflect.DeepEqual(m.form.on, want) {
 		t.Errorf("rails options = %v, want %v", m.form.on, want)
 	}
 	view := m.View()
-	for _, line := range []string{"[x] mailpit", "[x] tailwind", "[ ] action_text", "[ ] storage_s3", "[ ] playwright"} {
+	for _, line := range []string{"[x] mailpit", "[x] tailwind", "[ ] action_text", "[ ] storage_s3"} {
 		if !strings.Contains(view, line) {
 			t.Errorf("form view missing %q:\n%s", line, view)
 		}
