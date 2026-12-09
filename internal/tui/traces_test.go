@@ -277,3 +277,96 @@ func TestDashboardShowsSharedTracesWithoutPlaywrightRepos(t *testing.T) {
 		t.Errorf("shared traces don't show without a Playwright repo:\n%s", view)
 	}
 }
+
+func recordingTraces() ([]orchestrate.Trace, error) {
+	list, _ := testTraces()
+	return append(list,
+		orchestrate.Trace{Recording: "saved-cards", Repo: "api", Test: "CardsTest#test_saving", Result: "passed", File: "CardsTest_test_saving.zip",
+			Finished: time.Date(2026, 10, 30, 13, 0, 0, 0, time.Local)},
+		orchestrate.Trace{Recording: "saved-cards", Repo: "api", Test: "CheckoutTest#test_paying_by_card", Result: "failed", File: "CheckoutTest_test_paying_by_card.zip",
+			Finished: time.Date(2026, 10, 30, 13, 1, 0, 0, time.Local)},
+	), nil
+}
+
+func testRecordings() ([]orchestrate.Recording, error) {
+	return []orchestrate.Recording{
+		{Name: "saved-cards", About: "Paying with a saved card", Runs: []orchestrate.RecordRun{
+			{Repo: "api", Command: []string{"bin/rails", "test", "test/system/cards_test.rb"}, Status: 1, Traces: 2,
+				RecordedAt: time.Date(2026, 10, 30, 13, 1, 0, 0, time.Local)},
+		}},
+		// Its run kept no traces, but it still shows.
+		{Name: "empty", Runs: []orchestrate.RecordRun{{Repo: "api", Command: []string{"bin/rails", "test"}}}},
+	}, nil
+}
+
+func newRecordingsDashboard(t *testing.T, served bool) (*dashboard, *[]string, *[]string) {
+	var opened, copied []string
+	m := newTestDashboard()
+	m.opts.Status, m.opts.Traces, m.opts.Recordings = playwrightRows("running"), recordingTraces, testRecordings
+	m.opts.RecordingsServed = func() bool { return served }
+	m.opts.OpenURL = func(u string) error { opened = append(opened, u); return nil }
+	m.opts.Copy = func(s string) error { copied = append(copied, s); return nil }
+	m.width, m.height = 140, 50
+	m.Update(statusMsg(m.opts.Status()))
+	m.Update(m.loadTraces()())
+	return m, &opened, &copied
+}
+
+func TestDashboardListsRecordingsFirst(t *testing.T) {
+	m, opened, copied := newRecordingsDashboard(t, true)
+	var rows []string
+	for _, it := range m.traceItems() {
+		if it.trace == nil {
+			rows = append(rows, folderName(it.folder))
+		} else {
+			rows = append(rows, "  "+it.trace.Test)
+		}
+	}
+	want := []string{"empty", "saved-cards", "  CardsTest#test_saving", "  CheckoutTest#test_paying_by_card",
+		"api", "  CheckoutTest#test_paying_by_card", "  CartTest#test_adding"}
+	if strings.Join(rows, "|") != strings.Join(want, "|") {
+		t.Fatalf("rows = %q, want %q", rows, want)
+	}
+	// The repo's own count leaves the recordings out.
+	if view := m.View(); !strings.Contains(view, "Traces     2 saved, 1 failed") {
+		t.Errorf("api's Info counts the recordings' traces:\n%s", view)
+	}
+
+	key(m, "tab", "tab", "down")
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"saved-cards", "Paying with a saved card", "recording, 2 traces, 1 failed",
+		"tests/recordings/saved-cards", "bin/rails test test/system/cards_test.rb", "✗ exit 1", "neptuno record saved-cards"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("recording panel missing %q:\n%s", want, view)
+		}
+	}
+	key(m, "y")
+	if len(*copied) != 1 || (*copied)[0] != "neptuno record saved-cards" {
+		t.Errorf("y copied %q", *copied)
+	}
+
+	key(m, "down", "down")
+	if tr, ok := m.currentTrace(); !ok || tr.Recording != "saved-cards" || tr.Result != "failed" {
+		t.Fatalf("cursor on %+v", tr)
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "tests/recordings/saved-cards/api/CheckoutTest_test_paying_by_card.zip") {
+		t.Errorf("trace panel doesn't show the recording's file:\n%s", view)
+	}
+	if cmd := key(m, "enter"); cmd != nil {
+		cmd()
+	}
+	if len(*opened) != 1 || !strings.Contains((*opened)[0], url.QueryEscape("/traces/_recordings/saved-cards/api/CheckoutTest_test_paying_by_card.zip")) {
+		t.Errorf("opened %q", *opened)
+	}
+}
+
+func TestDashboardSaysAnOldTraceViewerCantOpenRecordings(t *testing.T) {
+	m, opened, _ := newRecordingsDashboard(t, false)
+	key(m, "tab", "tab", "down", "down")
+	if tr, ok := m.currentTrace(); !ok || tr.Recording == "" {
+		t.Fatalf("cursor on %+v", tr)
+	}
+	if cmd := key(m, "enter"); cmd != nil || len(*opened) > 0 || !strings.Contains(m.message, "predates recordings") {
+		t.Errorf("enter opened %q, message %q", *opened, m.message)
+	}
+}

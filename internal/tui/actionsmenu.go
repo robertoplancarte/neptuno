@@ -38,12 +38,15 @@ func (m *dashboard) availableActions() []menuAction {
 			verb = "Open"
 		}
 		add("enter", verb+" the "+folderName(it.folder)+" folder", "")
+		if name, ok := recordingOf(it.folder); ok {
+			add("y", "Copy "+recordCommand(name)+", which records it again", "")
+		}
 		add("f", "Refresh the lists", "")
 		add("n", "Add a repo", "")
 		return list
 	}
 	if t, ok := m.currentTrace(); ok {
-		add("enter", "Open "+traceTest(t)+" in Playwright's Trace Viewer", m.playwrightDown())
+		add("enter", "Open "+traceTest(t)+" in Playwright's Trace Viewer", m.cantOpen(t))
 		add("y", "Copy the Trace Viewer link", "")
 		add("f", "Refresh the lists", "")
 		add("n", "Add a repo", "")

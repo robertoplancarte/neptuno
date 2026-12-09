@@ -93,21 +93,23 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 	live := newLiveOrchestrator(o)
 	live.base.MCPProber = prober
 	return tui.RunDashboard(tui.DashboardOptions{
-		Project:       o.Project.Name,
-		Root:          o.Project.Root,
-		Session:       o.SessionName(),
-		Mux:           o.Mux(),
-		Neptuno:       o.Neptuno,
-		Status:        func() []orchestrate.ServiceStatus { return live.get().Status() },
-		ProbeMCP:      prober.Forget,
-		Vars:          func(repo string) ([]env.Var, error) { return live.get().EnvVars(repo) },
-		Logs:          func(name string, since time.Time) (string, error) { return live.get().Logs(name, since) },
-		MCP:           func() orchestrate.MCPSummary { return live.get().MCPSummary() },
-		Volumes:       func() ([]orchestrate.Volume, error) { return live.get().Volumes() },
-		InspectVolume: func(v orchestrate.Volume) (orchestrate.VolumeDetail, error) { return live.get().InspectVolume(v) },
-		Stacks:        func() ([]*stacks.Stack, error) { return stacks.List(o.Project.Path("stacks")) },
-		HostWarnings:  func() []string { return live.get().HostWarnings() },
-		Traces:        func() ([]orchestrate.Trace, error) { return live.get().Traces() },
+		Project:          o.Project.Name,
+		Root:             o.Project.Root,
+		Session:          o.SessionName(),
+		Mux:              o.Mux(),
+		Neptuno:          o.Neptuno,
+		Status:           func() []orchestrate.ServiceStatus { return live.get().Status() },
+		ProbeMCP:         prober.Forget,
+		Vars:             func(repo string) ([]env.Var, error) { return live.get().EnvVars(repo) },
+		Logs:             func(name string, since time.Time) (string, error) { return live.get().Logs(name, since) },
+		MCP:              func() orchestrate.MCPSummary { return live.get().MCPSummary() },
+		Volumes:          func() ([]orchestrate.Volume, error) { return live.get().Volumes() },
+		InspectVolume:    func(v orchestrate.Volume) (orchestrate.VolumeDetail, error) { return live.get().InspectVolume(v) },
+		Stacks:           func() ([]*stacks.Stack, error) { return stacks.List(o.Project.Path("stacks")) },
+		HostWarnings:     func() []string { return live.get().HostWarnings() },
+		Traces:           func() ([]orchestrate.Trace, error) { return live.get().Traces() },
+		Recordings:       func() ([]orchestrate.Recording, error) { return live.get().Recordings() },
+		RecordingsServed: func() bool { return live.get().RecordingsServed() },
 	})
 }
 

@@ -125,8 +125,16 @@ passing one's. Tests that span repos live in `tests/` at the project root
 and save their traces in `tests/tmp/playwright-traces`. The
 `neptuno-system-tests` skill has the details, RSpec and other stacks.
 
+When a developer wants to see what they're working on in the browser,
+`/record` (the `neptuno-record-tests` skill) finds the system tests that
+cover it, offers to write missing ones, and runs
+`neptuno record <name> <repo> -- <test command>`, which keeps every test's
+trace in `tests/recordings/<name>`. The dashboard's Traces list shows each
+recording as a folder, and replays its tests in the Trace Viewer.
+
 ## Skills
 
 `.claude/skills/` holds step-by-step guides for common jobs here: adding a
 repo, debugging a service that won't come up, handing a task to a repo's
-subagent, and setting up or debugging browser tests. Each `SKILL.md` starts with a description of when to use it.
+subagent, setting up or debugging browser tests, and recording the
+tests that show a change. Each `SKILL.md` starts with a description of when to use it.

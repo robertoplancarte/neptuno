@@ -94,6 +94,10 @@ const PlaywrightURL = "http://playwright.localhost"
 // links, in place of a repo: they are in tests/tmp/playwright-traces.
 const SharedTraces = "_shared"
 
+// RecordingsTraces names the recordings in Trace Viewer links, in place of
+// a repo: they are in tests/recordings.
+const RecordingsTraces = "_recordings"
+
 // TraceViewerURL is where this machine opens one of a repo's Playwright
 // traces, a file in repos/<repo>/tmp/playwright-traces, or, for repo
 // SharedTraces, in tests/tmp/playwright-traces: the playwright service's
@@ -135,8 +139,9 @@ that folder or up to three folders below it, so @playwright/test's
 // the Trace Viewer's folder as its argument. It serves that folder under
 // /trace/, the same Trace Viewer `playwright show-trace` serves, and each
 // repo's traces at /traces/<repo>/<file>.zip from the read-only /repos
-// mount, and those of tests that span repos at /traces/_shared/<file>.zip
-// from /tests. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
+// mount, those of tests that span repos at /traces/_shared/<file>.zip
+// from /tests, and recordings' at /traces/_recordings/<recording>/<repo>/<file>.zip
+// from /tests/recordings. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
 // are doubled for compose.
 const traceServer = `node -e '
         const http = require("http"), fs = require("fs"), path = require("path");
@@ -152,9 +157,9 @@ const traceServer = `node -e '
           if (parts[0] === "trace" && parts.length > 1) {
             file = path.join(viewer, ...parts.slice(1));
             if (!file.startsWith(viewer + path.sep)) file = "";
-          } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 6 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
-            const dir = parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]);
-            file = path.join(dir, "tmp", "playwright-traces", ...parts.slice(2));
+          } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 8 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
+            if (parts[1] === "_recordings") file = path.join("/tests", "recordings", ...parts.slice(2));
+            else if (parts.length <= 6) file = path.join(parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]), "tmp", "playwright-traces", ...parts.slice(2));
           } else if (url.pathname === "/trace") {
             res.writeHead(302, { location: "/trace/index.html" });
             return res.end();
@@ -388,7 +393,8 @@ playwright:
       wait -n
   # The repos' system tests save Playwright traces in
   # repos/<repo>/tmp/playwright-traces, and tests that span repos in
-  # tests/tmp/playwright-traces, which the Trace Viewer reads here.
+  # tests/tmp/playwright-traces, and neptuno record keeps recordings in
+  # tests/recordings, which the Trace Viewer reads here.
   volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]
   depends_on: [proxy]
 `,

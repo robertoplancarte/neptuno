@@ -140,6 +140,7 @@ func TestTraceViewerURL(t *testing.T) {
 		{"shop", "CheckoutTest_test_paying.zip", "http://playwright.localhost/traces/shop/CheckoutTest_test_paying.zip"},
 		{SharedTraces, "checkout-chromium/trace.zip", "http://playwright.localhost/traces/_shared/checkout-chromium/trace.zip"},
 		{SharedTraces, "a b/trace.zip", "http://playwright.localhost/traces/_shared/a%20b/trace.zip"},
+		{RecordingsTraces, "saved-cards/shop/CheckoutTest_test_paying.zip", "http://playwright.localhost/traces/_recordings/saved-cards/shop/CheckoutTest_test_paying.zip"},
 	} {
 		got := TraceViewerURL(PlaywrightURL+"/", tc.repo, tc.file)
 		if want := PlaywrightURL + "/trace/index.html?trace=" + url.QueryEscape(tc.want); got != want {

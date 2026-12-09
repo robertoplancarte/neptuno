@@ -1,0 +1,83 @@
+---
+name: neptuno-record-tests
+description: Find the browser (system) tests that cover what a developer is working on, offer to write the ones missing, and record them with neptuno record so the developer can replay each test step by step in the dashboard. Use when someone describes a change and wants to see it work in the browser, asks to record or replay tests, or runs /record.
+---
+
+# Record the tests that show a change in {{.Name}}
+
+The developer tells you what they're working on. You find the browser tests
+that exercise it, write the ones that are missing if they agree, and record
+them: `neptuno record` runs the tests and keeps every test's Playwright
+trace, passing or not, in a named folder. The dashboard's Traces list shows
+that folder at the top, and enter replays a test in Playwright's Trace
+Viewer: each step with a screenshot, the page before and after, console
+and network. The developer watches them to check things look as expected.
+
+## 1. Understand the change
+
+- Read what they said, then see what changed. For each repo,
+  `git -C repos/<repo> status --short` and
+  `git -C repos/<repo> diff <default branch>...HEAD --stat` (plus the
+  uncommitted diff). The repos with changes are the ones to look in.
+- Only repos whose system tests use the `playwright` service can be
+  recorded: `neptuno status` shows `playwright` among their dependencies.
+  Tests that span repos live in `tests/` at the project root.
+
+## 2. Find the tests that cover it
+
+Look in the repo's browser tests: `test/system/`, `spec/system/`,
+`spec/features/`, or the repo's own equivalent, and in `tests/` for flows
+across repos. Match them to the change:
+
+- the routes and paths the changed controllers, views and components serve
+  (`neptuno exec <repo> -- bin/rails routes -g <name>` helps), and the tests
+  that `visit` them or click through to them;
+- the page text, labels, buttons and model names the change adds or
+  touches;
+- test names and file names that match what the developer described.
+
+Keep the list short: the tests a person would want to watch, usually
+under ten. Name each with its file and line, such as
+`test/system/checkout_test.rb:42`, and say in a few words what it shows.
+
+## 3. Show the list and offer what's missing
+
+Before running anything, show the developer the tests you'd record and
+the parts of their change that no test walks through. Offer to write a
+system test for each gap. If they say yes, hand it to the repo's subagent
+(see the `neptuno-delegate-to-repo` skill): it should follow the repo's
+existing system tests, walk through the flow the developer wants to see,
+assert what should be on the page at each step, and stay in the repo as a
+real test. Tell the developer which files it added; they decide whether to
+commit them.
+
+## 4. Record
+
+Pick a short recording name from the work, such as `saved-cards`, unless
+the developer named one. Run one `neptuno record` per repo, each with the
+tests to run in that repo:
+
+```sh
+neptuno record saved-cards --about "Paying with a saved card" shop -- bin/rails test test/system/checkout_test.rb:42 test/system/cards_test.rb
+neptuno record saved-cards api -- bin/rails test test/system/wallet_test.rb
+neptuno record saved-cards shared -- npx playwright test checkout.spec.ts --trace on
+```
+
+- `--about` says what the recording shows; the dashboard displays it.
+- A recording keeps one run per repo: recording the same repo again
+  replaces that repo's traces in it. `neptuno record saved-cards` with no
+  repo records every run again, after the code changes.
+- For RSpec, run `bundle exec rspec spec/system/...`. Rails repos made with
+  the `playwright` option record traces on their own; another test suite
+  has to save `.zip` traces to `tmp/playwright-traces` (see the
+  `neptuno-system-tests` skill).
+- It prints how many traces it kept. None means the tests didn't record:
+  check the repo saves traces before trying again.
+
+## 5. Report
+
+Tell the developer the recording's name, that it is at the top of the
+dashboard's Traces list (enter on a test replays it), and which tests it
+holds. If tests failed, say which, with the failure each one's trace shows,
+but don't change the code to make them pass unless they ask: the point is
+for them to see what the code does now.

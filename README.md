@@ -346,6 +346,37 @@ got it before the shared `tests/` folder can't open those traces. To update it,
 delete the `playwright` service from `compose.yml` and its site from the
 `Caddyfile`, then run `neptuno init --services playwright`.
 
+#### Recordings
+
+A recording is a named folder of traces you keep on purpose, to watch a
+change working: every test it ran keeps its trace, passing or not. Ask
+Claude in the project folder to `/record` what you're working on, such as
+`/record paying with a saved card`: it looks at the repos' changes, finds
+the system tests that cover them, offers to write the ones missing, and
+records them (the `neptuno-record-tests` skill has the steps). Or record
+tests yourself:
+
+```sh
+neptuno record saved-cards --about "Paying with a saved card" shop -- bin/rails test test/system/checkout_test.rb:42 test/system/cards_test.rb
+neptuno record saved-cards api -- bin/rails test test/system/wallet_test.rb
+neptuno record saved-cards shared -- npx playwright test checkout.spec.ts --trace on
+neptuno record saved-cards        # record every run again
+```
+
+`neptuno record` runs the command as `neptuno exec <repo>` does, with
+`PLAYWRIGHT_TRACE=all`, and copies the traces it saved to
+`tests/recordings/<recording>/<repo>/`. `shared` runs it on this machine in
+`tests/`, for tests that span repos. A recording keeps one run per repo, so
+recording a repo again replaces that repo's traces in it. Its
+`recording.json` keeps `--about` and the commands, and is the one file
+there git doesn't ignore, so a team can share a recording's tests and each
+record it. The [Traces list](#traces-list) shows recordings first.
+
+Projects that got the `playwright` service before recordings existed have a
+Trace Viewer that can't open them; the dashboard says so. To update it, as
+above, delete the `playwright` service from `compose.yml` and its site from
+the `Caddyfile`, then run `neptuno init --services playwright`.
+
 ## Starting services
 
 ```sh
@@ -679,11 +710,16 @@ you pass `--yes`.
 When a repo uses Playwright (its container `depends_on` the `playwright`
 service, or a `run: host` repo lists it under `depends_on` in
 `neptuno.yml`), a **Traces** list appears under the volumes. It has the
-Playwright traces those repos' system tests saved (see [Traces](#traces)),
-in a folder per repo, by name, with a `shared/` folder last for the [tests
-that span repos](#tests-that-span-repos):
+Playwright traces those repos' system tests saved (see [Traces](#traces)):
+a folder per [recording](#recordings) first, then a folder per repo, by
+name, with a `shared/` folder last for the [tests that span
+repos](#tests-that-span-repos):
 
 ```
+▾ saved-cards/  recording, 3 traces, 1 failed
+    CardsTest#saving             ✓ passed  10m
+    CheckoutTest#paying_by_card  ✗ failed  10m
+    WalletTest#listing_cards     ✓ passed  9m
 ▾ api/  2 traces, 1 failed
     CheckoutTest#paying_by_card  ✗ failed  5m
     CartTest#adding              ✓ passed  2h
@@ -693,7 +729,7 @@ that span repos](#tests-that-span-repos):
 ```
 
 Each folder says how many traces it has and how many failed, and lists them
-newest first: each test's name, whether it failed or passed and how long ago
+newest first, or, in a recording, in the order they ran: each test's name, whether it failed or passed and how long ago
 it ran. `enter` on a folder closes or opens it. A repo's Info tab counts its
 traces. Projects with no Playwright repo and no shared traces don't get the
 list.
@@ -703,6 +739,9 @@ file it is in, the command that runs it again, and the link that opens it.
 `enter` opens it in Playwright's Trace Viewer in your browser, served by the
 `playwright` service at `http://playwright.localhost/trace/`, which must be
 running; `y` copies the link.
+
+On a recording, the panel shows what it is about, each run's command and
+how it went, and the command that records it again, which `y` copies.
 
 `neptuno up` makes the dashboard the first window of the session too, so
 attaching lands on it. Quitting it closes that window, and the next `neptuno`
@@ -860,7 +899,8 @@ folder how the project works, in formats more than one tool reads:
 | `.claude/settings.json` | Claude Code | the permission rules above |
 | `.claude/agents/<repo>.md` | Claude Code | each repo's subagent |
 | `.claude/commands/<repo>-<cmd>.md` | Claude Code | a wrapper per command a repo ships, run by its subagent |
-| `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
+| `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](#recordings) the tests that show it |
+| `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo`, `neptuno-record-tests` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
 
 They are yours to edit: add your team's conventions to `AGENTS.md` and your
 own skills next to Neptuno's. `neptuno mcp sync` writes any that are

@@ -46,6 +46,9 @@ type Trace struct {
 	// Repo is the repo whose test saved it, or SharedTraces for a test
 	// that spans repos.
 	Repo string
+	// Recording is the recording that keeps it, or "" for a trace in its
+	// repo's TracesDir.
+	Recording string
 	// Test names the test, such as CheckoutTest#test_paying_by_card.
 	Test string
 	// Result is how the test went: passed, failed, error or skipped, or ""
@@ -72,6 +75,24 @@ func (t Trace) Failed() bool { return t.Result == "failed" || t.Result == "error
 
 // Shared reports whether the trace is of a test that spans repos.
 func (t Trace) Shared() bool { return t.Repo == SharedTraces }
+
+// ViewerPath is where the playwright service's trace server finds the
+// trace: the root of its Trace Viewer link, a repo, SharedTraces or
+// RecordingsViewerRoot, and the file's path under it, with forward slashes.
+func (t Trace) ViewerPath() (root, file string) {
+	if t.Recording != "" {
+		return RecordingsViewerRoot, t.Recording + "/" + t.Repo + "/" + t.File
+	}
+	return t.Repo, t.File
+}
+
+// Folder is the trace's folder in the project, relative to its root.
+func (t Trace) Folder() string {
+	if t.Recording != "" {
+		return filepath.Join(RecordingFolder(t.Recording), t.Repo)
+	}
+	return TracesFolder(t.Repo)
+}
 
 // TracesFolder is where the traces of repo, or of SharedTraces, are saved,
 // relative to the project root, such as repos/shop/tmp/playwright-traces.
@@ -109,12 +130,13 @@ func (o *Orchestrator) PlaywrightRepos() []string {
 
 // Traces lists the Playwright traces in the TracesDir of every repo that
 // uses Playwright, and those of the tests that span repos, in
-// SharedTestsDir, newest first.
+// SharedTestsDir, newest first, then those of every recording, by
+// recording, each in the order its tests ran.
 func (o *Orchestrator) Traces() ([]Trace, error) {
 	var all []Trace
 	var errs []error
 	for _, repo := range append(o.PlaywrightRepos(), SharedTraces) {
-		list, err := readTraces(repo, o.Project.Path(TracesFolder(repo)))
+		list, err := readTraces(repo, o.Project.Path(TracesFolder(repo)), maxTraceDepth)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -125,7 +147,8 @@ func (o *Orchestrator) Traces() ([]Trace, error) {
 		all = append(all, list...)
 	}
 	sortTraces(all)
-	return all, errors.Join(errs...)
+	recorded, err := o.recordingTraces()
+	return append(all, recorded...), errors.Join(append(errs, err)...)
 }
 
 // sortTraces puts the newest first.
@@ -153,7 +176,7 @@ type traceInfo struct {
 // one, such as a test suite of another stack saved, is named after its
 // file, or after its folder when the file is only trace.zip, as
 // @playwright/test names them.
-func readTraces(repo, dir string) ([]Trace, error) {
+func readTraces(repo, dir string, depth int) ([]Trace, error) {
 	var out []Trace
 	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -168,7 +191,7 @@ func readTraces(repo, dir string) ([]Trace, error) {
 		name := e.Name()
 		rel, _ := filepath.Rel(dir, path)
 		if e.IsDir() {
-			if path != dir && (strings.HasPrefix(name, ".") || strings.Count(filepath.ToSlash(rel), "/") >= maxTraceDepth-1) {
+			if path != dir && (strings.HasPrefix(name, ".") || strings.Count(filepath.ToSlash(rel), "/") >= depth-1) {
 				return fs.SkipDir
 			}
 			return nil

@@ -126,3 +126,7 @@ In RSpec, `it "checks out", trace: true do` with the same check in the
    `SYSTEM_TESTS_PROXY_BYPASS`.
 4. The browser hits the wrong server for a host: the proxy is off, or the
    test builds a URL with an explicit port other than Capybara's.
+
+To keep a set of tests' traces together, passing or not, under a name the
+dashboard shows at the top of its Traces list, use `neptuno record`: the
+`neptuno-record-tests` skill has the steps.

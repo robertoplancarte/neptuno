@@ -370,7 +370,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 	case onTrace:
 		text = m.tracePanel(tr, width)
 	case onFolder:
-		text = m.folderPanel(folder)
+		text = m.folderPanel(folder, width)
 	case m.onAddRepo:
 		text = addRepoHelp
 	case !ok:

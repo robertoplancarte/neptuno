@@ -136,9 +136,11 @@ func TestWriteAgentFiles(t *testing.T) {
 	want := []string{
 		"AGENTS.md",
 		".claude/settings.json",
+		".claude/commands/record.md",
 		".claude/skills/neptuno-add-repo/SKILL.md",
 		".claude/skills/neptuno-debug-service/SKILL.md",
 		".claude/skills/neptuno-delegate-to-repo/SKILL.md",
+		".claude/skills/neptuno-record-tests/SKILL.md",
 		".claude/skills/neptuno-system-tests/SKILL.md",
 	}
 	if strings.Join(wrote, ",") != strings.Join(want, ",") {
@@ -159,7 +161,13 @@ func TestWriteAgentFiles(t *testing.T) {
 	if !slices.Contains(settings.Permissions.Allow, "Edit(/repos/**)") || !slices.Contains(settings.Permissions.Allow, "Bash(neptuno exec *)") {
 		t.Errorf("settings.json allows %q", settings.Permissions.Allow)
 	}
-	for _, path := range want[2:] {
+	if !slices.Contains(settings.Permissions.Allow, "Bash(neptuno record *)") {
+		t.Errorf("settings.json doesn't allow neptuno record: %q", settings.Permissions.Allow)
+	}
+	if cmd := read(t, filepath.Join(root, ".claude/commands/record.md")); !strings.HasPrefix(cmd, "---\ndescription: ") || !strings.Contains(cmd, "neptuno-record-tests") || !strings.Contains(cmd, "$ARGUMENTS") {
+		t.Errorf("record.md doesn't hand $ARGUMENTS to the record skill:\n%s", cmd)
+	}
+	for _, path := range want[3:] {
 		skill := read(t, filepath.Join(root, path))
 		name := filepath.Base(filepath.Dir(path))
 		if !strings.HasPrefix(skill, "---\nname: "+name+"\ndescription: ") || strings.Contains(skill, "{{") {
