@@ -64,6 +64,19 @@ type DashboardOptions struct {
 	// Traces lists the Playwright traces of the repos that use Playwright,
 	// newest first, for the Traces list. It runs off the UI goroutine.
 	Traces func() ([]orchestrate.Trace, error)
+	// Recordings lists the recordings `neptuno record` keeps, whose traces
+	// Traces lists too, for their folders' panels. It runs off the UI
+	// goroutine. Nil lists none.
+	Recordings func() ([]orchestrate.Recording, error)
+	// RecordingsServed reports whether the playwright service's Trace
+	// Viewer serves recordings. Nil says it does.
+	RecordingsServed func() bool
+	// History lists the tests' past runs, newest first, for their
+	// history. It runs off the UI goroutine. Nil lists none.
+	History func() ([]orchestrate.Trace, error)
+	// CommitsBetween lists a repo's commits from one SHA to another, for a
+	// test's history. Nil lists none.
+	CommitsBetween func(repo, from, to string) ([]string, error)
 	// OpenURL opens a link in the browser. Nil uses open, or xdg-open.
 	OpenURL func(url string) error
 }
@@ -125,8 +138,16 @@ type dashboard struct {
 	// reaches after the volumes while a repo uses Playwright.
 	traces    []orchestrate.Trace
 	tracesErr error
-	// collapsed are the Traces list's folders that enter closed, by repo,
-	// or orchestrate.SharedTraces.
+	// recordings are the recordings by name, and recordingsServed whether
+	// the Trace Viewer opens their traces.
+	recordings       map[string]orchestrate.Recording
+	recordingsServed bool
+	// history is the tests' past runs, newest first, and historyOpen a
+	// test's history open in the right panel, or nil.
+	history     []orchestrate.Trace
+	historyOpen *historyView
+	// collapsed are the Traces list's folders that enter closed, by
+	// folderKey.
 	collapsed map[string]bool
 	// form is the open add-repo form, or nil, and focus a repo just added
 	// that the cursor moves to once the status lists it.
@@ -375,6 +396,9 @@ func (m *dashboard) key(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.menu != nil {
 		return m, m.menuKey(key)
+	}
+	if m.historyOpen != nil {
+		return m, m.historyKeyPress(key)
 	}
 	if m.actionsFocus {
 		return m, m.actionsKey(key)
@@ -685,10 +709,12 @@ func (m *dashboard) compactView() string {
 		b.WriteString("\n" + m.envView())
 	} else if v, ok := m.currentVolume(); ok {
 		b.WriteString("\n" + m.volumePanel(v, max(40, m.width)) + "\n")
+	} else if m.historyOpen != nil {
+		b.WriteString("\n" + m.historyPanel(max(40, m.width)) + "\n")
 	} else if t, ok := m.currentTrace(); ok {
 		b.WriteString("\n" + m.tracePanel(t, max(40, m.width)) + "\n")
 	} else if it, ok := m.currentTraceFolder(); ok {
-		b.WriteString("\n" + m.folderPanel(it) + "\n")
+		b.WriteString("\n" + m.folderPanel(it, max(40, m.width)) + "\n")
 	} else if m.onAddRepo {
 		b.WriteString("\n" + addRepoHelp + "\n")
 	} else if r, ok := m.current(); ok {
@@ -714,10 +740,13 @@ func (m *dashboard) compactView() string {
 		}
 	}
 	if _, ok := m.currentTrace(); ok {
-		help = "↑↓ move · ←→ list · enter open in Trace Viewer · y copy link · q quit"
+		help = "↑↓ move · ←→ list · enter open in Trace Viewer · r run again · d delete · y copy link · q quit"
 	}
 	if _, ok := m.currentTraceFolder(); ok {
-		help = "↑↓ move · ←→ list · enter open/close folder · q quit"
+		help = "↑↓ move · ←→ list · enter open/close folder · r run again · d delete · q quit"
+	}
+	if _, ok := m.currentTraceItem(); ok && strings.HasPrefix(m.confirm, "delete:") {
+		help = "y delete · any other key cancels"
 	}
 	if m.searchActive() {
 		help = "n next match · N previous match · esc end search · " + help

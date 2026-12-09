@@ -94,6 +94,14 @@ const PlaywrightURL = "http://playwright.localhost"
 // links, in place of a repo: they are in tests/tmp/playwright-traces.
 const SharedTraces = "_shared"
 
+// RecordingsTraces names the recordings in Trace Viewer links, in place of
+// a repo: they are in tests/recordings.
+const RecordingsTraces = "_recordings"
+
+// HistoryTraces names the tests' past runs in Trace Viewer links, in place
+// of a repo: they are in tests/history.
+const HistoryTraces = "_history"
+
 // TraceViewerURL is where this machine opens one of a repo's Playwright
 // traces, a file in repos/<repo>/tmp/playwright-traces, or, for repo
 // SharedTraces, in tests/tmp/playwright-traces: the playwright service's
@@ -111,32 +119,119 @@ func TraceViewerURL(site, repo, file string) string {
 
 // SharedTestsReadme is tests/README.md, which the playwright service's
 // mount of tests/ needs to exist.
-const SharedTestsReadme = `# Tests that span repos
+const SharedTestsReadme = `# Integration tests
 
-Put tests that drive more than one repo here, such as a Playwright suite
-that signs up in one app and checks out in another. Each repo's own tests
-stay in its repo.
+Playwright tests that drive the apps in this project together, through a
+real browser, the way a person uses them: sign up in one app, check out in
+another. They live here, outside every repo, so no repo's CI runs them.
 
-Save their Playwright traces to tmp/playwright-traces here, which git
-ignores: the dashboard lists them in the Traces list's shared folder, and
-the playwright service's Trace Viewer opens them. A trace is any .zip in
-that folder or up to three folders below it, so @playwright/test's
-` + "`outputDir: \"tmp/playwright-traces\"`" + ` works as is. A <name>.json next to
-<name>.zip may say how the test went:
+They are for development first. Ask Claude to ` + "`/record`" + ` what you're working
+on: it finds the tests here that cover it, offers to write the missing ones,
+and records them, so you can replay each step in the dashboard. Every run
+also goes to the test's history, by commit.
 
-` + "```json" + `
-{"test": "Checkout across shop and api", "result": "failed",
- "location": "checkout.spec.ts:12", "finished_at": "2026-12-07T10:00:00Z",
- "duration": 4.2, "failure": "expected Paid"}
+A few become a quick sanity check before a deployment: tag them
+` + "`@predeploy`" + `, and run only those before you deploy:
+
+` + "```ts" + `
+test("pays with a saved card", { tag: "@predeploy" }, async ({ page }) => {
+  await page.goto(appURL("shop", "/checkout"));
+});
 ` + "```" + `
+
+` + "```sh" + `
+npm run predeploy                      # against the URLs in SHOP_URL, API_URL...
+` + "```" + `
+
+## Running them here
+
+They run in the playwright service, in /tests, where the browsers are and
+http://<repo>.localhost reaches each app; ` + "`appURL(\"shop\", path)`" + ` in
+support/apps.ts builds those URLs, or <REPO>_URL's when it is set, such as
+SHOP_URL=https://staging.shop.example.com before a deployment.
+
+` + "```sh" + `
+neptuno retest shared checkout.spec.ts:12
+neptuno record saved-cards checkout.spec.ts cards.spec.ts:8
+` + "```" + `
+
+They install package.json's packages in the service the first time, and
+add --trace on, tmp/playwright-traces as the output folder, which git
+ignores, and a reporter that saves each test's name, result, location and
+tags beside its trace, so the dashboard can name it and run it again.
+@playwright/test must stay at the playwright service's version.
 `
+
+// SharedTestsPackage is tests/package.json.
+const SharedTestsPackage = `{
+  "name": "integration-tests",
+  "private": true,
+  "description": "Playwright tests that drive the project's apps together; see README.md",
+  "scripts": {
+    "test": "playwright test",
+    "predeploy": "playwright test --grep @predeploy"
+  },
+  "devDependencies": {
+    "@playwright/test": "` + PlaywrightVersion + `"
+  }
+}
+`
+
+// SharedTestsConfig is tests/playwright.config.ts.
+const SharedTestsConfig = `import { defineConfig } from "@playwright/test";
+import path from "path";
+
+// Integration tests across the project's apps. They aren't part of any
+// repo's CI: see README.md.
+export default defineConfig({
+  testDir: ".",
+  // Neptuno keeps traces, recordings and past runs in these.
+  testIgnore: ["tmp", "recordings", "history"].map((dir) => path.join(__dirname, dir, "**")),
+  // The dashboard's Traces list shows the traces saved here.
+  outputDir: "tmp/playwright-traces",
+  fullyParallel: true,
+  reporter: "list",
+  use: {
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+});
+`
+
+// SharedTestsApps is tests/support/apps.ts.
+const SharedTestsApps = `// appURL is where a test reaches one of the project's apps: <REPO>_URL when
+// it is set, such as SHOP_URL for a deployment's sanity check, else
+// http://<repo>.localhost, which the playwright service reaches in
+// development.
+export function appURL(repo: string, path = "/"): string {
+  const env = process.env[repo.toUpperCase().replace(/[^A-Z0-9]+/g, "_") + "_URL"];
+  return new URL(path, env || ` + "`http://${repo}.localhost`" + `).toString();
+}
+`
+
+// SharedTestsFiles are the files tests/ starts with, by path from the
+// project root.
+var SharedTestsFiles = map[string]string{
+	"tests/README.md":            SharedTestsReadme,
+	"tests/package.json":         SharedTestsPackage,
+	"tests/playwright.config.ts": SharedTestsConfig,
+	"tests/support/apps.ts":      SharedTestsApps,
+}
+
+// WriteSharedTestsFiles writes the SharedTestsFiles root lacks, for
+// projects whose tests/ predates them, and returns the paths it wrote.
+func WriteSharedTestsFiles(root string) ([]string, error) {
+	return writeServiceFiles(root, []Service{{Files: SharedTestsFiles}})
+}
 
 // traceServer is the playwright service's web server on port 9323, run with
 // the Trace Viewer's folder as its argument. It serves that folder under
 // /trace/, the same Trace Viewer `playwright show-trace` serves, and each
 // repo's traces at /traces/<repo>/<file>.zip from the read-only /repos
-// mount, and those of tests that span repos at /traces/_shared/<file>.zip
-// from /tests. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
+// mount, those of tests that span repos at /traces/_shared/<file>.zip
+// from /tests, recordings' at /traces/_recordings/<recording>/<repo>/<file>.zip
+// from /tests/recordings, and past runs' at /traces/_history/<repo>/<test>/<run>/trace.zip
+// from /tests/history. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
 // are doubled for compose.
 const traceServer = `node -e '
         const http = require("http"), fs = require("fs"), path = require("path");
@@ -152,9 +247,10 @@ const traceServer = `node -e '
           if (parts[0] === "trace" && parts.length > 1) {
             file = path.join(viewer, ...parts.slice(1));
             if (!file.startsWith(viewer + path.sep)) file = "";
-          } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 6 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
-            const dir = parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]);
-            file = path.join(dir, "tmp", "playwright-traces", ...parts.slice(2));
+          } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 8 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
+            if (parts[1] === "_recordings") file = path.join("/tests", "recordings", ...parts.slice(2));
+            else if (parts[1] === "_history") file = path.join("/tests", "history", ...parts.slice(2));
+            else if (parts.length <= 6) file = path.join(parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]), "tmp", "playwright-traces", ...parts.slice(2));
           } else if (url.pathname === "/trace") {
             res.writeHead(302, { location: "/trace/index.html" });
             return res.end();
@@ -388,12 +484,15 @@ playwright:
       wait -n
   # The repos' system tests save Playwright traces in
   # repos/<repo>/tmp/playwright-traces, and tests that span repos in
-  # tests/tmp/playwright-traces, which the Trace Viewer reads here.
-  volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]
+  # tests/tmp/playwright-traces, and neptuno record and retest keep
+  # recordings and past runs in tests/recordings and tests/history, which
+  # the Trace Viewer reads here. Tests that span repos run here too, in
+  # /tests, so it can write their traces.
+  volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests"]
   depends_on: [proxy]
 `,
 		Volumes: []string{"playwright"},
-		Files:   map[string]string{"tests/README.md": SharedTestsReadme},
+		Files:   SharedTestsFiles,
 		Site:    PlaywrightSite,
 		Env: `# Playwright's browser server; a test client must match its version.
 PLAYWRIGHT_SERVER_URL=ws://playwright:3000/

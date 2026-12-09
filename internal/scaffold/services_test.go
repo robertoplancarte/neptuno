@@ -106,7 +106,7 @@ func TestPlaywrightIsOptIn(t *testing.T) {
 		`"$$pw" run-server --host 0.0.0.0 --port 3000 &`,
 		`net.connect(80, "proxy")`,
 		`}).listen(9323, "0.0.0.0");' "$$(dirname "$$pw")/../playwright-core/lib/vite/traceViewer" &`,
-		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]`,
+		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests"]`,
 		"\n  playwright:\n",
 	} {
 		if !strings.Contains(compose, want) {
@@ -140,6 +140,7 @@ func TestTraceViewerURL(t *testing.T) {
 		{"shop", "CheckoutTest_test_paying.zip", "http://playwright.localhost/traces/shop/CheckoutTest_test_paying.zip"},
 		{SharedTraces, "checkout-chromium/trace.zip", "http://playwright.localhost/traces/_shared/checkout-chromium/trace.zip"},
 		{SharedTraces, "a b/trace.zip", "http://playwright.localhost/traces/_shared/a%20b/trace.zip"},
+		{RecordingsTraces, "saved-cards/shop/CheckoutTest_test_paying.zip", "http://playwright.localhost/traces/_recordings/saved-cards/shop/CheckoutTest_test_paying.zip"},
 	} {
 		got := TraceViewerURL(PlaywrightURL+"/", tc.repo, tc.file)
 		if want := PlaywrightURL + "/trace/index.html?trace=" + url.QueryEscape(tc.want); got != want {

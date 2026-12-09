@@ -146,13 +146,14 @@ func Init(opts Options) ([]string, error) {
 // AgentFiles maps the files that tell coding agents how to work in the
 // project to their templates: AGENTS.md, which Cursor, Codex and others
 // read, CLAUDE.md, which imports it for Claude Code, Claude Code's
-// permission rules in .claude/settings.json, and the skills in
-// .claude/skills.
+// permission rules in .claude/settings.json, the /record slash command,
+// and the skills in .claude/skills.
 func AgentFiles() []struct{ Path, Template string } {
 	out := []struct{ Path, Template string }{
 		{"AGENTS.md", "AGENTS.md.tmpl"},
 		{"CLAUDE.md", "CLAUDE.md.tmpl"},
 		{SettingsFile, "claude/settings.json.tmpl"},
+		{CommandsDir + "/record.md", "claude/record-command.md.tmpl"},
 	}
 	skills, _ := fs.Glob(templates, "templates/skills/*/SKILL.md.tmpl")
 	for _, t := range skills {

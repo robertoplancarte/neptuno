@@ -363,6 +363,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.envView()
 	case m.menu != nil:
 		text = m.menuView()
+	case m.historyOpen != nil:
+		text = m.historyPanel(width)
 	case m.tab == tabActions && m.confirm == "":
 		text = m.actionsView()
 	case onVolume:
@@ -370,7 +372,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 	case onTrace:
 		text = m.tracePanel(tr, width)
 	case onFolder:
-		text = m.folderPanel(folder)
+		text = m.folderPanel(folder, width)
 	case m.onAddRepo:
 		text = addRepoHelp
 	case !ok:
@@ -423,6 +425,7 @@ func (m *dashboard) keyBar(width int) string {
 	if m.menu != nil {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "do it"}, {"esc", "cancel"}}
 	}
+
 	if _, ok := m.currentVolume(); ok && m.envs == nil && m.menu == nil {
 		keys = [][2]string{{"enter", "clear volume"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"n", "add repo"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
@@ -433,19 +436,28 @@ func (m *dashboard) keyBar(width int) string {
 		}
 	}
 	if _, ok := m.currentTrace(); ok && m.envs == nil && m.menu == nil {
-		keys = [][2]string{{"enter", "open in Trace Viewer"}, {"y", "copy link"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		keys = [][2]string{{"enter", "open in Trace Viewer"}, {"r", "run again"}, {"d", "delete"}, {"y", "copy link"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
 		}
+		if strings.HasPrefix(m.confirm, "delete:") {
+			keys = [][2]string{{"y", "delete it"}, {"any other key", "cancels"}}
+		}
 	}
 	if _, ok := m.currentTraceFolder(); ok && m.envs == nil && m.menu == nil {
-		keys = [][2]string{{"enter", "open/close folder"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		keys = [][2]string{{"enter", "open/close folder"}, {"r", "run again"}, {"d", "delete"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
+		}
+		if strings.HasPrefix(m.confirm, "delete:") {
+			keys = [][2]string{{"y", "delete it"}, {"any other key", "cancels"}}
 		}
 	}
 	if m.actionsFocus {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "run it"}, {"esc", "back"}, {"other keys", "work as usual"}}
+	}
+	if m.historyOpen != nil {
+		keys = [][2]string{{"↑↓", "choose run"}, {"enter", "replay it"}, {"y", "copy link"}, {"esc", "back"}}
 	}
 	if m.searchActive() && m.envs == nil && m.menu == nil && !m.actionsFocus && m.confirm == "" {
 		// n and N move between matches now, so n doesn't add a repo.

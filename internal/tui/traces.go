@@ -21,52 +21,105 @@ import (
 type tracesMsg struct {
 	list []orchestrate.Trace
 	err  error
+	// history is the tests' past runs.
+	history []orchestrate.Trace
+	// recs are the recordings, and served whether the Trace Viewer opens
+	// their traces.
+	recs   []orchestrate.Recording
+	served bool
 }
 
 // loadTraces lists the traces off the UI goroutine.
 func (m *dashboard) loadTraces() tea.Cmd {
-	list := m.opts.Traces
+	list, recordings, served, history := m.opts.Traces, m.opts.Recordings, m.opts.RecordingsServed, m.opts.History
 	if list == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		traces, err := list()
-		return tracesMsg{traces, err}
+		msg := tracesMsg{list: traces, err: err, served: true}
+		if recordings != nil {
+			msg.recs, _ = recordings()
+		}
+		if history != nil {
+			msg.history, _ = history()
+		}
+		if served != nil {
+			msg.served = served()
+		}
+		return msg
 	}
 }
 
-// traceItem is one row of the Traces list: a folder, holding the traces of
-// one repo or of the tests that span repos, or, when trace is set, one of
-// the traces in it.
+// traceItem is one row of the Traces list: a folder, holding a recording's
+// traces, or the latest traces of one repo or of the tests that span repos,
+// or, when trace is set, one of the traces in it.
 type traceItem struct {
-	// folder is the repo, or orchestrate.SharedTraces.
+	// folder is the folder's folderKey.
 	folder string
 	trace  *orchestrate.Trace
 	// count and failed sum up a folder's traces.
 	count, failed int
 }
 
-// sharedFolder is the shared traces' folder name in the Traces list.
-const sharedFolder = "shared"
+// sharedFolder is the integration tests' folder name in the Traces list,
+// and what neptuno retest calls them: they are in tests/.
+const sharedFolder = "tests"
+
+// recordingPrefix starts a recording's folderKey. Repo names have no
+// slashes, so no repo's key starts with it.
+const recordingPrefix = "recordings/"
+
+// folderKey is the Traces list's folder that holds t: its recording's, or
+// its repo's, or orchestrate.SharedTraces.
+func folderKey(t orchestrate.Trace) string {
+	if t.Recording != "" {
+		return recordingPrefix + t.Recording
+	}
+	return t.Repo
+}
+
+// recordingOf is the recording a folder holds, if it holds one.
+func recordingOf(folder string) (string, bool) {
+	return strings.CutPrefix(folder, recordingPrefix)
+}
 
 // folderName is how the Traces list names a folder.
 func folderName(folder string) string {
 	if folder == orchestrate.SharedTraces {
 		return sharedFolder
 	}
+	if name, ok := recordingOf(folder); ok {
+		return name
+	}
 	return folder
+}
+
+// folderRank puts recordings first, then the repos, then the shared folder.
+func folderRank(folder string) int {
+	if _, ok := recordingOf(folder); ok {
+		return 0
+	}
+	if folder == orchestrate.SharedTraces {
+		return 2
+	}
+	return 1
 }
 
 // setTraces takes a new list of traces, keeping the cursor on the trace or
 // folder it was on.
 func (m *dashboard) setTraces(msg tracesMsg) {
 	before, on := m.currentTraceItem()
-	m.traces, m.tracesErr = msg.list, msg.err
+	m.traces, m.tracesErr, m.recordingsServed, m.history = msg.list, msg.err, msg.served, msg.history
+	m.recordings = map[string]orchestrate.Recording{}
+	for _, r := range msg.recs {
+		m.recordings[r.Name] = r
+	}
 	if on {
 		for i, it := range m.traceItems() {
 			same := it.folder == before.folder && (it.trace == nil) == (before.trace == nil)
 			if same && it.trace != nil {
-				same = it.trace.File == before.trace.File
+				same = it.trace.File == before.trace.File && it.trace.Repo == before.trace.Repo
 			}
 			if same {
 				m.cursor = len(m.rows) + len(m.volumes) + i
@@ -79,7 +132,7 @@ func (m *dashboard) setTraces(msg tracesMsg) {
 
 // showTraces says whether the dashboard has a Traces list: only when a repo
 // uses Playwright, since only browser-driven tests leave traces, or when
-// tests that span repos left some.
+// tests that span repos left some, or there are recordings.
 func (m *dashboard) showTraces() bool {
 	if m.opts.Traces == nil {
 		// `neptuno status` doesn't look for traces.
@@ -90,12 +143,13 @@ func (m *dashboard) showTraces() bool {
 			return true
 		}
 	}
-	return slices.ContainsFunc(m.traces, orchestrate.Trace.Shared)
+	return len(m.recordings) > 0 || slices.ContainsFunc(m.traces, func(t orchestrate.Trace) bool { return t.Shared() || t.Recording != "" })
 }
 
-// traceItems are the rows the Traces list shows: a folder per repo with
-// traces, by name, then the shared one, each followed by its traces,
-// newest first, unless it is collapsed.
+// traceItems are the rows the Traces list shows: a folder per recording,
+// by name, with its traces in the order they ran, then a folder per repo
+// with traces, by name, then the shared one, each with its traces newest
+// first, unless it is collapsed.
 func (m *dashboard) traceItems() []traceItem {
 	if !m.showTraces() {
 		return nil
@@ -103,19 +157,25 @@ func (m *dashboard) traceItems() []traceItem {
 	byFolder := map[string][]int{}
 	var folders []string
 	for i, t := range m.traces {
-		if _, seen := byFolder[t.Repo]; !seen {
-			folders = append(folders, t.Repo)
+		k := folderKey(t)
+		if _, seen := byFolder[k]; !seen {
+			folders = append(folders, k)
 		}
-		byFolder[t.Repo] = append(byFolder[t.Repo], i)
+		byFolder[k] = append(byFolder[k], i)
+	}
+	// A recording whose runs kept no traces still shows, so its panel can
+	// say how to record it again.
+	for name := range m.recordings {
+		if k := recordingPrefix + name; byFolder[k] == nil {
+			byFolder[k] = []int{}
+			folders = append(folders, k)
+		}
 	}
 	slices.SortFunc(folders, func(a, b string) int {
-		if (a == orchestrate.SharedTraces) != (b == orchestrate.SharedTraces) {
-			if a == orchestrate.SharedTraces {
-				return 1
-			}
-			return -1
+		if ra, rb := folderRank(a), folderRank(b); ra != rb {
+			return ra - rb
 		}
-		return compareNames(a, b)
+		return compareNames(folderName(a), folderName(b))
 	})
 	var items []traceItem
 	for _, f := range folders {
@@ -179,14 +239,37 @@ func (m *dashboard) toggleFolder(folder string) {
 // folderKey handles the keys that act on the folder under the cursor. It
 // reports whether it handled key.
 func (m *dashboard) folderKey(it traceItem, key string) (tea.Cmd, bool) {
+	if cmd, waiting := m.confirmDelete(m.folderDeletion(it), key); waiting {
+		return cmd, true
+	}
 	switch key {
 	case "enter", "o", " ":
 		m.toggleFolder(it.folder)
 		return nil, true
+	case "r":
+		return m.startRerun(m.folderRerun(it)), true
+	case "d":
+		if it.count == 0 && m.folderDeletion(it).trees == nil {
+			m.message = "the folder has no traces to delete"
+			return nil, true
+		}
+		m.askDelete(m.folderDeletion(it))
+		return nil, true
 	case "f":
 		return m.refresh(), true
-	case "u", "s", "r", "e", "c", "m", "x", "y":
-		m.message = "that key works on repos, services and traces; enter opens or closes a folder"
+	case "y":
+		if name, ok := recordingOf(it.folder); ok {
+			if err := m.copy(recordCommand(name)); err != nil {
+				m.message = warnStyle.Render("copy failed: " + err.Error())
+			} else {
+				m.message = "copied the command that records " + name + " again"
+			}
+			return nil, true
+		}
+		m.message = "that key works on repos, services, traces and recordings; enter opens or closes a folder"
+		return nil, true
+	case "u", "s", "e", "c", "m", "x":
+		m.message = "that key works on repos and services; enter opens or closes a folder, r runs its tests again, d deletes it"
 		return nil, true
 	}
 	return nil, false
@@ -215,7 +298,16 @@ func (m *dashboard) traceURL(t orchestrate.Trace) string {
 			}
 		}
 	}
-	return scaffold.TraceViewerURL(site, t.Repo, t.File)
+	root, file := t.ViewerPath()
+	return scaffold.TraceViewerURL(site, root, file)
+}
+
+// cantOpen says why the Trace Viewer can't open t now, or "".
+func (m *dashboard) cantOpen(t orchestrate.Trace) string {
+	if t.Recording != "" && !m.recordingsServed {
+		return "compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see Recordings in Neptuno's README to update it"
+	}
+	return m.playwrightDown()
 }
 
 // playwrightDown says why the Trace Viewer can't open now, or "" when the
@@ -232,9 +324,20 @@ func (m *dashboard) playwrightDown() string {
 // traceKey handles the keys that act on the trace under the cursor. It
 // reports whether it handled key.
 func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
+	if cmd, waiting := m.confirmDelete(m.traceDeletion(t), key); waiting {
+		return cmd, true
+	}
 	switch key {
 	case "enter", "o":
 		return m.openTrace(t), true
+	case "r":
+		return m.startRerun(m.traceRerun(t)), true
+	case "h":
+		m.openHistory(t)
+		return nil, true
+	case "d":
+		m.askDelete(m.traceDeletion(t))
+		return nil, true
 	case "y":
 		if err := m.copy(m.traceURL(t)); err != nil {
 			m.message = warnStyle.Render("copy failed: " + err.Error())
@@ -244,8 +347,8 @@ func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
 		return nil, true
 	case "f":
 		return m.refresh(), true
-	case "u", "s", "r", "e", "c", "m", " ", "x":
-		m.message = "that key works on repos and services; enter opens a trace"
+	case "u", "s", "e", "c", "m", " ", "x":
+		m.message = "that key works on repos and services; enter replays a trace, r runs it again, d deletes it"
 		return nil, true
 	}
 	return nil, false
@@ -253,7 +356,7 @@ func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
 
 // openTrace opens a trace in the Trace Viewer, in the browser.
 func (m *dashboard) openTrace(t orchestrate.Trace) tea.Cmd {
-	if why := m.playwrightDown(); why != "" {
+	if why := m.cantOpen(t); why != "" {
 		m.message = warnStyle.Render(why)
 		return nil
 	}
@@ -299,6 +402,9 @@ func folderLine(it traceItem, open bool) (name, summary string) {
 	if it.count != 1 {
 		summary += "s"
 	}
+	if _, ok := recordingOf(it.folder); ok {
+		summary = "recording, " + summary
+	}
 	if it.failed > 0 {
 		summary += fmt.Sprintf(", %d failed", it.failed)
 	}
@@ -320,7 +426,7 @@ func (m *dashboard) traceRows(items []traceItem) []string {
 		if it.trace == nil {
 			name, summary := folderLine(it, !m.collapsed[it.folder])
 			if it.failed > 0 {
-				i := strings.Index(summary, ", ")
+				i := strings.LastIndex(summary, ", ")
 				summary = summary[:i+2] + errStyle.Render(summary[i+2:])
 			}
 			rows[j] = nameStyle.Render(name) + "  " + labelStyle.Render(summary)
@@ -406,13 +512,23 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
 	}
 	lines = append(lines, nameStyle.Render(traceTest(t)), "")
+	if t.Recording != "" {
+		add("Recording", t.Recording)
+	}
 	if t.Shared() {
-		add("Folder", sharedFolder+labelStyle.Render(" (tests that span repos)"))
+		add("Folder", sharedFolder+labelStyle.Render(" (integration tests, in tests/)"))
 	} else {
 		add("Repo", t.Repo)
 	}
 	if t.Result != "" {
 		add("Result", resultStyle(t)(resultLabel(t)))
+	}
+	if len(t.Tags) > 0 {
+		tags := strings.Join(t.Tags, " ")
+		if slices.Contains(t.Tags, "@predeploy") {
+			tags += labelStyle.Render(" (runs before deployments)")
+		}
+		add("Tags", tags)
 	}
 	when := t.Finished.Local().Format("Mon Jan 2 2006 15:04:05") + " (" + relative(m.now().Sub(t.Finished)) + ")"
 	if t.Duration > 0 {
@@ -431,19 +547,29 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 			add(label, errStyle.Render(l))
 		}
 	}
-	add("File", filepath.ToSlash(filepath.Join(orchestrate.TracesFolder(t.Repo), t.File)))
+	add("File", filepath.ToSlash(filepath.Join(t.Folder(), t.File)))
+	if hist := m.historySummary(t); hist != "" {
+		add("History", hist+labelStyle.Render(" · h shows them"))
+	}
 	add("Size", byteSize(t.Size))
 	lines = append(lines, "")
-	if why := m.playwrightDown(); why != "" {
+	lines = append(lines, m.confirmLines(m.traceDeletion(t))...)
+	lines = append(lines, m.rerunLines(folderKey(t))...)
+	if why := m.cantOpen(t); why != "" {
 		lines = append(lines, warningLine(why), "")
 	}
 	lines = append(lines,
-		keyStyle.Render("enter")+" opens it in Playwright's Trace Viewer, in your browser:",
+		keyStyle.Render("enter")+" replays it in Playwright's Trace Viewer, in your browser:",
 		"  "+hyperlink(proxy.Link{URL: m.traceURL(t)}),
-		keyStyle.Render("y")+" copies that link.",
+		keyStyle.Render("y")+" copies that link, "+keyStyle.Render("r")+" runs it again, "+keyStyle.Render("h")+" shows its past runs, "+keyStyle.Render("d")+" deletes it;",
+		"[ ] shows every action.",
 		"",
 		labelStyle.Render("Step through each action with its screenshot, the DOM before and"),
 		labelStyle.Render("after, console output and network calls."))
+	if t.Recording != "" {
+		return strings.Join(append(lines, "", labelStyle.Render("Record the whole recording again, with what the code does now:"),
+			"  "+recordCommand(t.Recording)), "\n")
+	}
 	if t.Shared() {
 		return strings.Join(lines, "\n")
 	}
@@ -457,15 +583,96 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+// recordCommand records a recording again.
+func recordCommand(name string) string {
+	return "neptuno record " + name
+}
+
+// recordingPanel describes a recording's folder: what it shows, and the
+// runs that recorded it.
+func (m *dashboard) recordingPanel(it traceItem, name string, width int) string {
+	_, summary := folderLine(it, !m.collapsed[it.folder])
+	rec := m.recordings[name]
+	lines := []string{nameStyle.Render(name), ""}
+	add := func(label, value string) {
+		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
+	}
+	if rec.About != "" {
+		for i, l := range strings.Split(ansi.Wordwrap(rec.About, max(20, width-11), ""), "\n") {
+			label := ""
+			if i == 0 {
+				label = "About"
+			}
+			add(label, l)
+		}
+	}
+	if it.failed > 0 {
+		i := strings.LastIndex(summary, ", ")
+		summary = summary[:i+2] + errStyle.Render(summary[i+2:])
+	}
+	add("Traces", summary)
+	add("Folder", filepath.ToSlash(orchestrate.RecordingFolder(name)))
+	if len(rec.Runs) > 0 {
+		lines = append(lines, "", labelStyle.Render("Runs"))
+		for _, r := range rec.Runs {
+			status := okStyle.Render("✓")
+			if r.Status != 0 {
+				status = errStyle.Render(fmt.Sprintf("✗ exit %d", r.Status))
+			}
+			when := ""
+			if !r.RecordedAt.IsZero() {
+				when = labelStyle.Render(" · " + relative(m.now().Sub(r.RecordedAt)))
+			}
+			lines = append(lines, "  "+where(r.Repo)+"  "+status+labelStyle.Render(fmt.Sprintf(" · %d trace%s", r.Traces, plural(r.Traces)))+when,
+				"    "+labelStyle.Render(strings.Join(r.Command, " ")))
+		}
+	}
+	lines = append(lines, "")
+	lines = append(lines, m.confirmLines(m.folderDeletion(it))...)
+	lines = append(lines, m.rerunLines(it.folder)...)
+	lines = lines[:len(lines)-1]
+	if !m.recordingsServed {
+		lines = append(lines, "", warningLine("compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see Recordings in Neptuno's README to update it"))
+	}
+	verb := "closes"
+	if m.collapsed[it.folder] {
+		verb = "opens"
+	}
+	lines = append(lines, "", keyStyle.Render("enter")+" "+verb+" the folder; enter on a trace replays it.",
+		"", labelStyle.Render("Record it again, with what the code does now:"),
+		"  "+recordCommand(name),
+		keyStyle.Render("r")+" runs it, "+keyStyle.Render("y")+" copies it, "+keyStyle.Render("d")+" deletes the recording.",
+		"", labelStyle.Render("Ask Claude to /record what you're working on to make another."))
+	return strings.Join(lines, "\n")
+}
+
+// where names the place a run ran, for the recording panel.
+func where(repo string) string {
+	if repo == orchestrate.SharedTraces {
+		return sharedFolder
+	}
+	return repo
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
 // folderPanel describes a folder of the Traces list.
-func (m *dashboard) folderPanel(it traceItem) string {
+func (m *dashboard) folderPanel(it traceItem, width int) string {
+	if name, ok := recordingOf(it.folder); ok {
+		return m.recordingPanel(it, name, width)
+	}
 	name, summary := folderLine(it, !m.collapsed[it.folder])
 	lines := []string{nameStyle.Render(strings.TrimPrefix(strings.TrimPrefix(name, "▾ "), "▸ ")), ""}
 	add := func(label, value string) {
 		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
 	}
 	if it.folder == orchestrate.SharedTraces {
-		add("Holds", "the traces of tests that span repos")
+		add("Holds", "the traces of the integration tests in tests/")
 	} else {
 		add("Repo", it.folder)
 	}
@@ -475,11 +682,18 @@ func (m *dashboard) folderPanel(it traceItem) string {
 	if m.collapsed[it.folder] {
 		verb = "opens"
 	}
-	lines = append(lines, "", keyStyle.Render("enter")+" "+verb+" the folder.")
+	lines = append(lines, "")
+	lines = append(lines, m.confirmLines(m.folderDeletion(it))...)
+	lines = append(lines, m.rerunLines(it.folder)...)
+	lines = append(lines, keyStyle.Render("enter")+" "+verb+" the folder, "+keyStyle.Render("d")+" deletes its traces.")
+	if r := m.folderRerun(it); r.note == "" {
+		lines = append(lines, keyStyle.Render("r")+" runs its failed tests again, keeping their traces.")
+	}
 	if it.folder == orchestrate.SharedTraces {
 		lines = append(lines, "",
-			labelStyle.Render("Tests that drive more than one repo live in "+orchestrate.SharedTestsDir+"/ and save"),
-			labelStyle.Render("their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+", in subfolders too."))
+			labelStyle.Render("Playwright integration tests that drive the apps together live in "+orchestrate.SharedTestsDir+"/,"),
+			labelStyle.Render("outside every repo's CI, and save their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+"."),
+			labelStyle.Render("Tag a test @predeploy to make it part of the check before a deployment."))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -492,7 +706,7 @@ func (m *dashboard) repoTraces(r orchestrate.ServiceStatus) string {
 	}
 	n, failed := 0, 0
 	for _, t := range m.traces {
-		if t.Repo == r.Name {
+		if t.Repo == r.Name && t.Recording == "" {
 			n++
 			if t.Failed() {
 				failed++
