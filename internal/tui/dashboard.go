@@ -725,10 +725,13 @@ func (m *dashboard) compactView() string {
 		}
 	}
 	if _, ok := m.currentTrace(); ok {
-		help = "↑↓ move · ←→ list · enter open in Trace Viewer · y copy link · q quit"
+		help = "↑↓ move · ←→ list · enter open in Trace Viewer · r run again · d delete · y copy link · q quit"
 	}
 	if _, ok := m.currentTraceFolder(); ok {
-		help = "↑↓ move · ←→ list · enter open/close folder · q quit"
+		help = "↑↓ move · ←→ list · enter open/close folder · r run again · d delete · q quit"
+	}
+	if _, ok := m.currentTraceItem(); ok && strings.HasPrefix(m.confirm, "delete:") {
+		help = "y delete · any other key cancels"
 	}
 	if m.searchActive() {
 		help = "n next match · N previous match · esc end search · " + help

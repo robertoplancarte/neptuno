@@ -433,15 +433,21 @@ func (m *dashboard) keyBar(width int) string {
 		}
 	}
 	if _, ok := m.currentTrace(); ok && m.envs == nil && m.menu == nil {
-		keys = [][2]string{{"enter", "open in Trace Viewer"}, {"y", "copy link"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		keys = [][2]string{{"enter", "open in Trace Viewer"}, {"r", "run again"}, {"d", "delete"}, {"y", "copy link"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
 		}
+		if strings.HasPrefix(m.confirm, "delete:") {
+			keys = [][2]string{{"y", "delete it"}, {"any other key", "cancels"}}
+		}
 	}
 	if _, ok := m.currentTraceFolder(); ok && m.envs == nil && m.menu == nil {
-		keys = [][2]string{{"enter", "open/close folder"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		keys = [][2]string{{"enter", "open/close folder"}, {"r", "run again"}, {"d", "delete"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
+		}
+		if strings.HasPrefix(m.confirm, "delete:") {
+			keys = [][2]string{{"y", "delete it"}, {"any other key", "cancels"}}
 		}
 	}
 	if m.actionsFocus {

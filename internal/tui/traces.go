@@ -233,9 +233,21 @@ func (m *dashboard) toggleFolder(folder string) {
 // folderKey handles the keys that act on the folder under the cursor. It
 // reports whether it handled key.
 func (m *dashboard) folderKey(it traceItem, key string) (tea.Cmd, bool) {
+	if cmd, waiting := m.confirmDelete(m.folderDeletion(it), key); waiting {
+		return cmd, true
+	}
 	switch key {
 	case "enter", "o", " ":
 		m.toggleFolder(it.folder)
+		return nil, true
+	case "r":
+		return m.startRerun(m.folderRerun(it)), true
+	case "d":
+		if it.count == 0 && m.folderDeletion(it).trees == nil {
+			m.message = "the folder has no traces to delete"
+			return nil, true
+		}
+		m.askDelete(m.folderDeletion(it))
 		return nil, true
 	case "f":
 		return m.refresh(), true
@@ -250,8 +262,8 @@ func (m *dashboard) folderKey(it traceItem, key string) (tea.Cmd, bool) {
 		}
 		m.message = "that key works on repos, services, traces and recordings; enter opens or closes a folder"
 		return nil, true
-	case "u", "s", "r", "e", "c", "m", "x":
-		m.message = "that key works on repos, services and traces; enter opens or closes a folder"
+	case "u", "s", "e", "c", "m", "x":
+		m.message = "that key works on repos and services; enter opens or closes a folder, r runs its tests again, d deletes it"
 		return nil, true
 	}
 	return nil, false
@@ -306,9 +318,17 @@ func (m *dashboard) playwrightDown() string {
 // traceKey handles the keys that act on the trace under the cursor. It
 // reports whether it handled key.
 func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
+	if cmd, waiting := m.confirmDelete(m.traceDeletion(t), key); waiting {
+		return cmd, true
+	}
 	switch key {
 	case "enter", "o":
 		return m.openTrace(t), true
+	case "r":
+		return m.startRerun(m.traceRerun(t)), true
+	case "d":
+		m.askDelete(m.traceDeletion(t))
+		return nil, true
 	case "y":
 		if err := m.copy(m.traceURL(t)); err != nil {
 			m.message = warnStyle.Render("copy failed: " + err.Error())
@@ -318,8 +338,8 @@ func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
 		return nil, true
 	case "f":
 		return m.refresh(), true
-	case "u", "s", "r", "e", "c", "m", " ", "x":
-		m.message = "that key works on repos and services; enter opens a trace"
+	case "u", "s", "e", "c", "m", " ", "x":
+		m.message = "that key works on repos and services; enter replays a trace, r runs it again, d deletes it"
 		return nil, true
 	}
 	return nil, false
@@ -514,13 +534,15 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 	add("File", filepath.ToSlash(filepath.Join(t.Folder(), t.File)))
 	add("Size", byteSize(t.Size))
 	lines = append(lines, "")
+	lines = append(lines, m.confirmLines(m.traceDeletion(t))...)
+	lines = append(lines, m.rerunLines(folderKey(t))...)
 	if why := m.cantOpen(t); why != "" {
 		lines = append(lines, warningLine(why), "")
 	}
 	lines = append(lines,
 		keyStyle.Render("enter")+" replays it in Playwright's Trace Viewer, in your browser:",
 		"  "+hyperlink(proxy.Link{URL: m.traceURL(t)}),
-		keyStyle.Render("y")+" copies that link.",
+		keyStyle.Render("y")+" copies that link, "+keyStyle.Render("r")+" runs it again, "+keyStyle.Render("d")+" deletes it; [ ] shows every action.",
 		"",
 		labelStyle.Render("Step through each action with its screenshot, the DOM before and"),
 		labelStyle.Render("after, console output and network calls."))
@@ -585,6 +607,10 @@ func (m *dashboard) recordingPanel(it traceItem, name string, width int) string 
 				"    "+labelStyle.Render(strings.Join(r.Command, " ")))
 		}
 	}
+	lines = append(lines, "")
+	lines = append(lines, m.confirmLines(m.folderDeletion(it))...)
+	lines = append(lines, m.rerunLines(it.folder)...)
+	lines = lines[:len(lines)-1]
 	if !m.recordingsServed {
 		lines = append(lines, "", warningLine("compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see Recordings in Neptuno's README to update it"))
 	}
@@ -595,7 +621,7 @@ func (m *dashboard) recordingPanel(it traceItem, name string, width int) string 
 	lines = append(lines, "", keyStyle.Render("enter")+" "+verb+" the folder; enter on a trace replays it.",
 		"", labelStyle.Render("Record it again, with what the code does now:"),
 		"  "+recordCommand(name),
-		keyStyle.Render("y")+" copies that command.",
+		keyStyle.Render("r")+" runs it, "+keyStyle.Render("y")+" copies it, "+keyStyle.Render("d")+" deletes the recording.",
 		"", labelStyle.Render("Ask Claude to /record what you're working on to make another."))
 	return strings.Join(lines, "\n")
 }
@@ -636,7 +662,13 @@ func (m *dashboard) folderPanel(it traceItem, width int) string {
 	if m.collapsed[it.folder] {
 		verb = "opens"
 	}
-	lines = append(lines, "", keyStyle.Render("enter")+" "+verb+" the folder.")
+	lines = append(lines, "")
+	lines = append(lines, m.confirmLines(m.folderDeletion(it))...)
+	lines = append(lines, m.rerunLines(it.folder)...)
+	lines = append(lines, keyStyle.Render("enter")+" "+verb+" the folder, "+keyStyle.Render("d")+" deletes its traces.")
+	if r := m.folderRerun(it); r.note == "" {
+		lines = append(lines, keyStyle.Render("r")+" runs its failed tests again, keeping their traces.")
+	}
 	if it.folder == orchestrate.SharedTraces {
 		lines = append(lines, "",
 			labelStyle.Render("Tests that drive more than one repo live in "+orchestrate.SharedTestsDir+"/ and save"),

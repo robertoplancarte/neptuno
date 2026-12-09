@@ -88,7 +88,7 @@ func TestDashboardListsTraces(t *testing.T) {
 			t.Errorf("trace panel missing %q:\n%s", want, view)
 		}
 	}
-	if cmd := key(m, "u"); cmd != nil || !strings.Contains(m.message, "enter opens a trace") {
+	if cmd := key(m, "u"); cmd != nil || !strings.Contains(m.message, "enter replays a trace") {
 		t.Errorf("u on a trace ran %v, message %q", cmd, m.message)
 	}
 

@@ -743,6 +743,22 @@ running; `y` copies the link.
 On a recording, the panel shows what it is about, each run's command and
 how it went, and the command that records it again, which `y` copies.
 
+The Actions tab (`]`) lists what you can do to the trace or folder under the
+cursor, and each action's key works from the list too:
+
+| Key | On a trace | On a folder |
+| --- | --- | --- |
+| `enter` | replay it in the Trace Viewer | open or close it |
+| `r` | run its test again with `PLAYWRIGHT_TRACE=all`, or, in a recording, record the recording again | record the recording again, or run the repo's failed tests again |
+| `d` | delete it and its `.json` | delete the recording, or the repo's traces |
+| `y` | copy its Trace Viewer link | copy the command that records the recording again |
+
+`r` runs in the background, and the panel shows its last lines, with the
+rest in the repo's Logs tab. `d` asks first: `y` deletes, any other key
+cancels. A repo's test runs again with `bin/rails test <file:line>`, so `r`
+needs the location the rails stack saves; tests that span repos run with
+their own runner, so run those from `tests/`.
+
 `neptuno up` makes the dashboard the first window of the session too, so
 attaching lands on it. Quitting it closes that window, and the next `neptuno`
 or `neptuno up` brings it back. `neptuno status` prints
