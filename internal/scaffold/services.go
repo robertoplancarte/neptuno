@@ -99,7 +99,7 @@ networks:
 `
 
 // The Playwright the playwright service runs. Test clients must match its
-// minor version, as must the rails stack's playwright option.
+// minor version.
 const (
 	PlaywrightVersion    = "1.65.1"
 	PlaywrightMinor      = "1.65.0"

@@ -249,10 +249,19 @@ func TestAddWildcardOnExistingRepo(t *testing.T) {
 	}
 }
 
-func TestAddWithPlaywrightAddsTheService(t *testing.T) {
-	a, f := newAdder(t)
+func TestAddWithOptionAddsOptInService(t *testing.T) {
+	// The built-in stacks set up no browser tests, but a project's own stack
+	// option can ask for the opt-in playwright service.
+	a, _ := newAdder(t)
 	root := a.Project.Root
-	if err := a.Add(Options{Name: "shop", Stack: "rails", With: []string{"playwright"}}); err != nil {
+	stack := "extends: rails\noptions:\n  browser:\n    description: System tests on the shared browsers\n    services: [playwright]\n    env: [\"SYSTEM_TESTS_HOST={{.Name}}\"]\n"
+	if err := os.MkdirAll(filepath.Join(root, "stacks/rails"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "stacks/rails/stack.yml"), []byte(stack), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Add(Options{Name: "shop", Stack: "rails", With: []string{"browser"}}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Load(root)
@@ -271,30 +280,22 @@ func TestAddWithPlaywrightAddsTheService(t *testing.T) {
 	if got := read(t, filepath.Join(root, "environments/shop/base.env")); !strings.Contains(got, "SYSTEM_TESTS_HOST=shop") {
 		t.Errorf("base.env:\n%s", got)
 	}
-	generate := strings.Join(f.cmds, "\n")
-	for _, want := range []string{
-		"bundle add playwright-ruby-client --version '~> " + scaffold.PlaywrightMinor + "' --group test",
-		"bundle add capybara-playwright-driver --group test",
-		`url = URI(ENV.fetch("PLAYWRIGHT_SERVER_URL"))`,
-		"browser_server_endpoint_url: url.to_s",
-		// The browser's proxy sends every host to the app under test.
-		`["launch-options", { proxy: }.to_json]`,
-		`ENV["SYSTEM_TESTS_PROXY_BYPASS"]`,
-		// test "...", trace: true keeps a passing test's trace.
-		"def self.test(name, trace: false, &block)",
-	} {
-		if !strings.Contains(generate, want) {
-			t.Errorf("generator lacks %q:\n%s", want, generate)
-		}
-	}
+}
 
-	// A repo without the option leaves an opt-in service out.
-	a2, _ := newAdder(t)
-	if err := a2.Add(Options{Name: "shop", Stack: "rails"}); err != nil {
+func TestAddRailsSetsUpNoBrowserTests(t *testing.T) {
+	a, f := newAdder(t)
+	if err := a.Add(Options{Name: "shop", Stack: "rails"}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(read(t, filepath.Join(a2.Project.Root, "compose.yml")), "playwright") {
-		t.Error("playwright added without the option")
+	if strings.Contains(read(t, filepath.Join(a.Project.Root, "compose.yml")), "playwright") {
+		t.Error("the rails stack added the playwright service")
+	}
+	if got := strings.Join(f.cmds, "\n"); strings.Contains(got, "playwright") || strings.Contains(got, "application_system_test_case") {
+		t.Errorf("the rails generator still sets up browser tests:\n%s", got)
+	}
+	a2, _ := newAdder(t)
+	if err := a2.Add(Options{Name: "shop", Stack: "rails", With: []string{"playwright"}}); err == nil || !strings.Contains(err.Error(), `no option "playwright"`) {
+		t.Errorf("--with playwright: err = %v, want no such option", err)
 	}
 }
 

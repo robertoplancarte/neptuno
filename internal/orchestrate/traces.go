@@ -20,8 +20,8 @@ import (
 const PlaywrightService = "playwright"
 
 // TracesDir is where, inside a repo, its system tests save Playwright
-// traces: the rails stack's playwright option saves each test's as
-// <test>.zip, next to a <test>.json describing the run.
+// traces, if they save any: each test's as <test>.zip, next to a
+// <test>.json describing the run.
 const TracesDir = "tmp/playwright-traces"
 
 // SharedTraces is the Repo of the traces tests that span several repos
