@@ -218,6 +218,7 @@ them with `--with` and `--without`). The `rails` stack has:
 | `mailpit` | on | Action Mailer in development delivers over SMTP to the project's Mailpit (`SMTP_HOST`, `SMTP_PORT`), so mail shows at `http://mailpit.localhost`; mail links point at `http://<name>.localhost` |
 | `action_text` | off | runs `bin/rails action_text:install` |
 | `storage_s3` | off | stores Active Storage uploads in the project's SeaweedFS at `http://s3.localhost`, so files redirect to presigned URLs the browser opens (see [Object storage](#object-storage)): adds `aws-sdk-s3`, a `seaweedfs` service in `config/storage.yml`, the S3 env vars, and creates the bucket, with CORS rules for the app's origins, at container start |
+| `playwright` | off | system tests drive the project's shared Playwright browsers: adds `capybara-playwright-driver` and a `test/application_system_test_case.rb` that connects to them, sends every browser request to the app under test so tests can visit any host, and keeps a Playwright trace of each failed test, and adds the `playwright` service if the project lacks it (see [Browser testing with Playwright](#browser-testing-with-playwright)) |
 
 ```sh
 neptuno add shop --stack rails --with action_text,storage_s3 --without tailwind
@@ -263,20 +264,22 @@ original).
 ### Browser testing with Playwright
 
 ```sh
-neptuno init --services playwright
+neptuno add shop --stack rails --with playwright
+neptuno exec shop -- bin/rails test:system
 ```
 
 Browsers are big, so instead of putting them in every repo's image Neptuno
 runs them once, in an opt-in `playwright` service on the
-`mcr.microsoft.com/playwright` image. `neptuno init --services playwright`
-adds it to `compose.yml`, the `Caddyfile` and
-`environments/_shared/base.env`. The container runs three servers:
+`mcr.microsoft.com/playwright` image. `neptuno add` with the `playwright`
+option adds it to `compose.yml`, the `Caddyfile` and
+`environments/_shared/base.env` when the project lacks it, as
+`neptuno init --services playwright` does. The container runs two servers:
 
-- `playwright run-server` at `ws://playwright:3000/`, which test suites can
+- `playwright run-server` at `ws://playwright:3000/`, which test suites
   connect to. Every repo gets `PLAYWRIGHT_SERVER_URL`. A client must match
-  its Playwright version (1.65), such as `playwright-ruby-client ~> 1.65.0`
-  or `playwright@1.65` with
-  `chromium.connect(process.env.PLAYWRIGHT_SERVER_URL)`.
+  its Playwright version (1.65), so the Rails option pins
+  `playwright-ruby-client` to `~> 1.65.0`; a Node repo would use
+  `playwright@1.65` and `chromium.connect(process.env.PLAYWRIGHT_SERVER_URL)`.
 - [Playwright MCP](https://github.com/microsoft/playwright-mcp) at
   `http://playwright.localhost/mcp`, a headless Chromium that Claude Code
   drives to click through a repo and check its own work. `neptuno up` and
@@ -284,10 +287,9 @@ adds it to `compose.yml`, the `Caddyfile` and
   `compose.yml` has the service, without anything in `neptuno.yml`.
 - Playwright's [Trace Viewer](https://playwright.dev/docs/trace-viewer) at
   `http://playwright.localhost/trace/`, the same one
-  `playwright show-trace` serves, which opens the traces of the
-  [integration tests](#integration-tests) and any that repos' own tests
-  save (see [Repos' own browser tests](#repos-own-browser-tests)). The
-  container mounts `repos/` and `tests/` to serve them.
+  `playwright show-trace` serves, which opens the traces repos' system tests
+  save (see [Traces](#traces)). The container mounts `repos/` and `tests/`
+  read-only to serve them.
 
 Inside the container every `*.localhost` name reaches the proxy: browsers
 send those names to the container's own loopback, and a small forwarder
@@ -296,24 +298,84 @@ browser opens `http://shop.localhost` and `http://acme.shop.localhost` as
 yours do. Use URLs on port 80 there, even if you publish the proxy on
 another port.
 
-#### Repos' own browser tests
+The Rails option writes `test/application_system_test_case.rb` so system
+tests use Chromium in that container. The test's Puma listens on every
+interface of the repo's container, and the browser reaches it by the repo's
+compose name, which the option puts in `SYSTEM_TESTS_HOST`. The repo
+`depends_on` the service, so `neptuno up shop` and `neptuno exec shop`
+start it too. Screenshots of
+failures land in `repos/<repo>/tmp/screenshots` as usual. For a Rails repo
+you already have, run `neptuno init --services playwright`, add the two
+gems to its test group, and copy that file from a new app made with the
+option (its top half goes in `spec/support/system.rb` for RSpec).
 
-Neptuno's stacks don't set up testing in a repo: each repo's tests are
-whatever its developers choose, run in its own container with
-`neptuno exec shop -- bin/rails test:system` or the like. A repo that wants
-the shared browsers can connect to `PLAYWRIGHT_SERVER_URL`. The browser
-then runs in the `playwright` container, so it reaches the app under test
-by the repo's compose name (such as `http://shop:<port>`, with the test
-server listening on `0.0.0.0`), not `localhost`. The `neptuno-system-tests`
-skill walks an agent through wiring that up, including apps that serve
-subdomains or custom domains.
+#### Subdomains and custom domains
 
-A repo's tests that save Playwright traces to
-`repos/<repo>/tmp/playwright-traces/<test>.zip`, each with a `.json` beside
-it (`test`, `result`, `location`, `finished_at`, `duration`, `failure`),
-get the rest of Neptuno's trace tools: the Trace Viewer opens them, and
-`neptuno retest <repo> <file:line>...` runs them with `PLAYWRIGHT_TRACE=all`
-and keeps each one in its test's [history](#history).
+Apps that route by host, such as a multitenant app on `acme.example.com`,
+need tests to visit hosts that resolve nowhere in the `playwright`
+container, and its server drops Chromium flags such as
+`--host-resolver-rules`. So the file makes the app under test the browser's
+proxy: it picks the test server's port up front, starts a small proxy in the
+test process, and passes it to the Playwright server in the server URL's
+`launch-options`. Every request goes to the app whatever its host, Action
+Cable's WebSockets included, so a test can
+
+```ruby
+visit "http://acme.example.com/"   # Capybara adds the port
+```
+
+and Rails sees `request.host == "acme.example.com"`, as with
+`acme.shop.localhost`. Nothing in the app changes. The catch is that outside
+sites (CDNs, fonts) reach the app too, and HTTPS ones fail:
+
+| Env | Effect |
+| --- | --- |
+| `SYSTEM_TESTS_PROXY_BYPASS` | comma-separated hosts that go direct, such as `*.googleapis.com,cdn.example.net` |
+| `SYSTEM_TESTS_PROXY=off` | no proxy: only `SYSTEM_TESTS_HOST` reaches the app |
+
+A proxy fits better than DNS here: a wildcard resolver in the network could
+only answer for names Neptuno picks, such as `*.<repo>.test`, while the
+proxy takes any host the app serves, including custom domains, with no
+setup outside the test file. Projects get the `neptuno-system-tests` skill,
+which walks an agent through this, RSpec, other stacks and traces.
+
+#### Traces
+
+That file also records a Playwright trace of each system test: every
+browser action with a screenshot, the DOM before and after, console output
+and network calls, to step through in the Trace Viewer. `PLAYWRIGHT_TRACE`
+picks which traces are kept:
+
+| `PLAYWRIGHT_TRACE` | Keeps |
+| --- | --- |
+| `failed` (default) | the traces of tests that fail or error, and of tests declared with `trace: true`; any other test that passes drops its earlier one |
+| `all` | every test's trace |
+| `off` | none, and nothing is recorded |
+
+To keep one passing test's trace, declare it with `trace: true`, instead of
+setting `PLAYWRIGHT_TRACE=all` for the whole run:
+
+```ruby
+test "checkout", trace: true do
+  # ...
+end
+```
+
+Choose which tests run the usual Rails way, and each one that runs saves its
+own trace:
+
+```sh
+neptuno exec shop -- bin/rails test test/system/checkout_test.rb:42
+neptuno exec shop -- env PLAYWRIGHT_TRACE=all bin/rails test:system
+```
+
+Each test's trace goes to `repos/<repo>/tmp/playwright-traces/<test>.zip`,
+replacing that test's last one, with a `.json` beside it that says how the
+test went, where it is and the start of its failure. Only browser-driven
+tests save traces: unit and integration tests drive no browser, so they have
+none. Open them at
+`http://playwright.localhost/trace/` by dropping a `.zip` on it, or run
+`npx playwright show-trace <file>`.
 
 #### Integration tests
 
@@ -755,7 +817,7 @@ name, each listing its tests in the order they ran: the test's name,
 whether it failed or passed, and how long ago it ran. Until you make one,
 it says to ask Claude to `/record` what you're working on. Repos' own
 failed system tests' traces don't show here: open those from
-`http://playwright.localhost/trace/` (see [Repos' own browser tests](#repos-own-browser-tests)).
+`http://playwright.localhost/trace/` (see [Traces](#traces)).
 
 ```
 ▾ saved-cards/  recording, 3 traces, 1 failed
