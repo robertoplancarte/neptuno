@@ -255,9 +255,10 @@ func copyFile(from, to string) error {
 	return nil
 }
 
-// recordingTraces lists the traces in every recording, each with Recording
-// set and Repo the subfolder of the run that saved it.
-func (o *Orchestrator) recordingTraces() ([]Trace, error) {
+// RecordingTraces lists the traces in every recording, by recording, each
+// in the order its tests ran, with Recording set and Repo the subfolder of
+// the run that saved it.
+func (o *Orchestrator) RecordingTraces() ([]Trace, error) {
 	recs, err := o.Recordings()
 	errs := []error{err}
 	var all []Trace

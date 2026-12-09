@@ -19,7 +19,7 @@ func TestTraceActionsRunTestsAgain(t *testing.T) {
 	m.height = 60
 
 	// The recording's folder records it again.
-	key(m, "tab", "tab", "down")
+	key(m, "tab", "tab", "down", "down", "down")
 	m.tab = tabActions
 	view := ansi.Strip(m.View())
 	for _, want := range []string{"Actions for saved-cards/", "Record saved-cards again", "Delete the recording saved-cards"} {
@@ -37,23 +37,15 @@ func TestTraceActionsRunTestsAgain(t *testing.T) {
 		t.Errorf("the panel doesn't show the run:\n%s", view)
 	}
 
-	// A repo's failed trace runs its test again.
-	for range 4 {
-		key(m, "down")
-	}
-	if tr, ok := m.currentTrace(); !ok || tr.Recording != "" || !tr.Failed() {
-		t.Fatalf("cursor on %+v", tr)
-	}
-	drain(t, m, key(m, "r"))
-	a = m.actions[testsAction("api")]
-	if a == nil || !reflect.DeepEqual(a.lines, []string{"retest api test/system/checkout_test.rb:12"}) {
-		t.Fatalf("r on a trace ran %+v", a)
+	// A recorded test records its recording again, so it keeps its tests.
+	key(m, "down", "down")
+	if tr, ok := m.currentTrace(); !ok || m.traceRerun(tr).args[0] != "record" {
+		t.Errorf("r on %+v runs %q", tr, m.traceRerun(tr).args)
 	}
 
-	// api's folder runs its failed tests; one without a location can't.
-	key(m, "up")
-	if r := m.folderRerun(traceItem{folder: "api"}); !reflect.DeepEqual(r.args, []string{"retest", "api", "test/system/checkout_test.rb:12"}) {
-		t.Errorf("api's folder re-runs %q", r.args)
+	// A test by its location runs again into its history.
+	if r := m.traceRerun(orchestrate.Trace{Repo: "api", Test: "x", Location: "test/system/x_test.rb:3"}); !reflect.DeepEqual(r.args, []string{"retest", "api", "test/system/x_test.rb:3"}) {
+		t.Errorf("a repo's test runs again with %q", r.args)
 	}
 	if r := m.traceRerun(orchestrate.Trace{Repo: "api", Test: "x"}); r.note == "" {
 		t.Error("a trace with no location can be run again")
@@ -76,14 +68,14 @@ func TestTraceActionsDelete(t *testing.T) {
 		}
 		return p
 	}
-	zip := file("repos/api/tmp/playwright-traces/CheckoutTest_test_paying_by_card.zip")
-	json := file("repos/api/tmp/playwright-traces/CheckoutTest_test_paying_by_card.json")
+	zip := file("tests/recordings/saved-cards/api/CheckoutTest_test_paying_by_card.zip")
+	json := file("tests/recordings/saved-cards/api/CheckoutTest_test_paying_by_card.json")
 	rec := file("tests/recordings/saved-cards/recording.json")
 
 	m, _, _ := newRecordingsDashboard(t, true)
 	m.opts.Root = root
 	for i := range m.traces {
-		if m.traces[i].Recording == "" && m.traces[i].File == "CheckoutTest_test_paying_by_card.zip" {
+		if m.traces[i].Recording == "saved-cards" && m.traces[i].File == "CheckoutTest_test_paying_by_card.zip" {
 			m.traces[i].Path = zip
 		}
 	}
@@ -109,7 +101,7 @@ func TestTraceActionsDelete(t *testing.T) {
 	}
 
 	// A recording goes whole.
-	key(m, "up", "up", "up", "up")
+	key(m, "up", "up")
 	if it, ok := m.currentTraceFolder(); !ok || it.folder != "recordings/saved-cards" {
 		t.Fatalf("cursor on %+v", it)
 	}
@@ -145,7 +137,7 @@ func TestTraceHistory(t *testing.T) {
 	m.Update(m.loadTraces()())
 
 	key(m, "tab", "tab", "down", "down", "down", "down", "down")
-	if tr, ok := m.currentTrace(); !ok || tr.Recording != "" || tr.Test != "CheckoutTest#test_paying_by_card" {
+	if tr, ok := m.currentTrace(); !ok || tr.Recording != "saved-cards" || tr.Test != "CheckoutTest#test_paying_by_card" {
 		t.Fatalf("cursor on %+v", tr)
 	}
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "✗ ✓ ✓  3 runs, newest first") {

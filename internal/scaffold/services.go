@@ -187,7 +187,7 @@ export default defineConfig({
   testDir: ".",
   // Neptuno keeps traces, recordings and past runs in these.
   testIgnore: ["tmp", "recordings", "history"].map((dir) => path.join(__dirname, dir, "**")),
-  // The dashboard's Traces list shows the traces saved here.
+  // Traces of failed tests; neptuno record and retest keep every test's.
   outputDir: "tmp/playwright-traces",
   fullyParallel: true,
   reporter: "list",

@@ -61,12 +61,11 @@ type DashboardOptions struct {
 	// HostWarnings reports overmind daemons an older neptuno left
 	// running, for the project panel. It runs off the UI goroutine.
 	HostWarnings func() []string
-	// Traces lists the Playwright traces of the repos that use Playwright,
-	// newest first, for the Traces list. It runs off the UI goroutine.
+	// Traces lists the traces in the recordings `neptuno record` keeps, for
+	// the Recordings list. It runs off the UI goroutine.
 	Traces func() ([]orchestrate.Trace, error)
-	// Recordings lists the recordings `neptuno record` keeps, whose traces
-	// Traces lists too, for their folders' panels. It runs off the UI
-	// goroutine. Nil lists none.
+	// Recordings lists the recordings themselves, for their folders'
+	// panels. It runs off the UI goroutine. Nil lists none.
 	Recordings func() ([]orchestrate.Recording, error)
 	// RecordingsServed reports whether the playwright service's Trace
 	// Viewer serves recordings. Nil says it does.
@@ -840,7 +839,7 @@ func (m *dashboard) table() string {
 	}
 	if m.showTraces() {
 		items := m.traceItems()
-		b.WriteString("\n    " + headerStyle.Render("TRACES") + "\n")
+		b.WriteString("\n    " + headerStyle.Render("RECORDINGS") + "\n")
 		if len(items) == 0 {
 			b.WriteString("    " + labelStyle.Render(noTraces) + "\n")
 		}
@@ -1185,9 +1184,6 @@ func (m *dashboard) details(r orchestrate.ServiceStatus) string {
 	}
 	if vols := m.volumesFor(r.Name); len(vols) > 0 {
 		add("Volumes", strings.Join(vols, ", ")+labelStyle.Render("  (in the Volumes list)"))
-	}
-	if traces := m.repoTraces(r); traces != "" {
-		add("Traces", traces)
 	}
 	return strings.Join(lines, "\n") + "\n"
 }

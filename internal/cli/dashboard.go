@@ -107,7 +107,7 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 		InspectVolume:    func(v orchestrate.Volume) (orchestrate.VolumeDetail, error) { return live.get().InspectVolume(v) },
 		Stacks:           func() ([]*stacks.Stack, error) { return stacks.List(o.Project.Path("stacks")) },
 		HostWarnings:     func() []string { return live.get().HostWarnings() },
-		Traces:           func() ([]orchestrate.Trace, error) { return live.get().Traces() },
+		Traces:           func() ([]orchestrate.Trace, error) { return live.get().RecordingTraces() },
 		Recordings:       func() ([]orchestrate.Recording, error) { return live.get().Recordings() },
 		RecordingsServed: func() bool { return live.get().RecordingsServed() },
 		History:          func() ([]orchestrate.Trace, error) { return live.get().History() },

@@ -181,7 +181,7 @@ func (m *dashboard) layoutView() string {
 		box(fmt.Sprintf("Volumes %d", len(m.volumes))+m.searchTitle(sectionVolumes), m.volumeLines(heights[2]-2, leftW-2), leftW, heights[2], focus == sectionVolumes),
 	}
 	if len(counts) > sectionTraces {
-		boxes = append(boxes, box(fmt.Sprintf("Traces %d", len(m.traces))+m.searchTitle(sectionTraces), m.traceLines(heights[sectionTraces]-2, leftW-2), leftW, heights[sectionTraces], focus == sectionTraces))
+		boxes = append(boxes, box(fmt.Sprintf("Recordings %d", len(m.recordings))+m.searchTitle(sectionTraces), m.traceLines(heights[sectionTraces]-2, leftW-2), leftW, heights[sectionTraces], focus == sectionTraces))
 	}
 	left := lipgloss.JoinVertical(lipgloss.Left, boxes...)
 	title := m.tabTitle()

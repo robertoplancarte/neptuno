@@ -130,20 +130,20 @@ func (m *dashboard) setTraces(msg tracesMsg) {
 	m.clampCursor()
 }
 
-// showTraces says whether the dashboard has a Traces list: only when a repo
-// uses Playwright, since only browser-driven tests leave traces, or when
-// tests that span repos left some, or there are recordings.
+// showTraces says whether the dashboard has a Recordings list: when the
+// project has the playwright service, which runs the recorded tests, or a
+// repo uses it, or there are recordings.
 func (m *dashboard) showTraces() bool {
 	if m.opts.Traces == nil {
 		// `neptuno status` doesn't look for traces.
 		return false
 	}
 	for _, r := range m.rows {
-		if r.Repo && slices.Contains(r.DependsOn, orchestrate.PlaywrightService) {
+		if r.Name == orchestrate.PlaywrightService || (r.Repo && slices.Contains(r.DependsOn, orchestrate.PlaywrightService)) {
 			return true
 		}
 	}
-	return len(m.recordings) > 0 || slices.ContainsFunc(m.traces, func(t orchestrate.Trace) bool { return t.Shared() || t.Recording != "" })
+	return len(m.recordings) > 0 || slices.ContainsFunc(m.traces, func(t orchestrate.Trace) bool { return t.Recording != "" })
 }
 
 // traceItems are the rows the Traces list shows: a folder per recording,
@@ -157,6 +157,10 @@ func (m *dashboard) traceItems() []traceItem {
 	byFolder := map[string][]int{}
 	var folders []string
 	for i, t := range m.traces {
+		if t.Recording == "" {
+			// Only recordings are listed.
+			continue
+		}
 		k := folderKey(t)
 		if _, seen := byFolder[k]; !seen {
 			folders = append(folders, k)
@@ -468,7 +472,7 @@ func resultStyle(t orchestrate.Trace) func(...string) string {
 }
 
 // noTraces is the empty Traces list's line.
-const noTraces = "none yet: failed system tests save one"
+const noTraces = "none yet: ask Claude to /record what you're working on"
 
 // traceLines renders the Traces list, scrolled so the cursor shows.
 func (m *dashboard) traceLines(height, width int) []string {
@@ -696,31 +700,6 @@ func (m *dashboard) folderPanel(it traceItem, width int) string {
 			labelStyle.Render("Tag a test @predeploy to make it part of the check before a deployment."))
 	}
 	return strings.Join(lines, "\n")
-}
-
-// repoTraces sums up a repo's traces for its Info tab, or "" for a repo
-// that doesn't use Playwright.
-func (m *dashboard) repoTraces(r orchestrate.ServiceStatus) string {
-	if !r.Repo || !slices.Contains(r.DependsOn, orchestrate.PlaywrightService) {
-		return ""
-	}
-	n, failed := 0, 0
-	for _, t := range m.traces {
-		if t.Repo == r.Name && t.Recording == "" {
-			n++
-			if t.Failed() {
-				failed++
-			}
-		}
-	}
-	if n == 0 {
-		return labelStyle.Render("none yet; a failed system test saves one in " + orchestrate.TracesDir)
-	}
-	s := fmt.Sprintf("%d saved", n)
-	if failed > 0 {
-		s += ", " + errStyle.Render(fmt.Sprintf("%d failed", failed))
-	}
-	return s + labelStyle.Render("  (in the Traces list)")
 }
 
 // byteSize is a size such as 12 KB.
