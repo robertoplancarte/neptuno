@@ -162,7 +162,7 @@ func (o *Orchestrator) Traces() ([]Trace, error) {
 		all = append(all, list...)
 	}
 	sortTraces(all)
-	recorded, err := o.recordingTraces()
+	recorded, err := o.RecordingTraces()
 	return append(all, recorded...), errors.Join(append(errs, err)...)
 }
 

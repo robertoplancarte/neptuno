@@ -312,8 +312,8 @@ Each test's trace goes to `repos/<repo>/tmp/playwright-traces/<test>.zip`,
 replacing that test's last one, with a `.json` beside it that says how the
 test went, where it is and the start of its failure. Only browser-driven
 tests save traces: unit and integration tests drive no browser, so they have
-none. The dashboard's [Traces list](#traces-list) opens them; without it, open
-`http://playwright.localhost/trace/` and drop a `.zip` on it, or run
+none. Open them at
+`http://playwright.localhost/trace/` by dropping a `.zip` on it, or run
 `npx playwright show-trace <file>`.
 
 #### Integration tests
@@ -348,8 +348,7 @@ and `http://<repo>.localhost` reaches each app. `neptuno retest tests
 install `package.json` there the first time, and add `--trace on`,
 `tmp/playwright-traces` (which git ignores) as the output folder, and a
 reporter that saves each test's name, result, location and tags in a
-`.json` beside its trace. The Traces list shows them in its `tests/`
-folder.
+`.json` beside its trace.
 
 To promote a test to the pre-deployment check, tag it:
 
@@ -394,7 +393,7 @@ neptuno record saved-cards        # the same tests again
 `tests/recordings/<recording>/`. Recording other tests replaces the
 recording's. Its `recording.json` keeps `--about` and the tests, and is the
 one file there git doesn't ignore, so a team can share a recording's tests
-and each record it. The [Traces list](#traces-list) shows recordings first.
+and each record it. The dashboard's [Recordings list](#recordings-list) shows them.
 
 #### History
 
@@ -660,7 +659,7 @@ to a plain list.
 | Key | Does |
 | --- | --- |
 | `↑` `↓` / `j` `k` | move |
-| `←` `→` / `h` `l` / `tab` | jump between the repos, services, volumes and traces lists |
+| `←` `→` / `h` `l` / `tab` | jump between the repos, services, volumes and recordings lists |
 | `[` `]` | switch the right panel's tab |
 | `PgUp` `PgDn` / `ctrl+u` `ctrl+d` | scroll the right panel |
 | `space` | select rows; `a` selects all |
@@ -745,61 +744,44 @@ From the shell, `neptuno volumes` prints the list and
 `neptuno volumes reset <volume>...` does the same clear, asking first unless
 you pass `--yes`.
 
-### Traces list
+### Recordings list
 
-When a repo uses Playwright (its container `depends_on` the `playwright`
-service, or a `run: host` repo lists it under `depends_on` in
-`neptuno.yml`), a **Traces** list appears under the volumes. It has the
-Playwright traces those repos' system tests saved (see [Traces](#traces)):
-a folder per [recording](#recordings) first, then a folder per repo, by
-name, with a `tests/` folder last for the [integration
-tests](#integration-tests):
+When the project has the `playwright` service, a **Recordings** list
+appears under the volumes, with a folder per [recording](#recordings), by
+name, each listing its tests in the order they ran: the test's name,
+whether it failed or passed, and how long ago it ran. Until you make one,
+it says to ask Claude to `/record` what you're working on. Repos' own
+failed system tests' traces don't show here: open those from
+`http://playwright.localhost/trace/` (see [Traces](#traces)).
 
 ```
 ▾ saved-cards/  recording, 3 traces, 1 failed
     CardsTest#saving             ✓ passed  10m
-    CheckoutTest#paying_by_card  ✗ failed  10m
-    WalletTest#listing_cards     ✓ passed  9m
-▾ api/  2 traces, 1 failed
-    CheckoutTest#paying_by_card  ✗ failed  5m
-    CartTest#adding              ✓ passed  2h
-▸ shop/  4 traces
-▾ tests/  1 trace
-    checkout-across-apps-chromium  · trace  1h
+    checkout.spec.ts › pays      ✗ failed  10m
+    wallet.spec.ts › lists cards ✓ passed  9m
+▸ checkout/  recording, 4 traces
 ```
 
-Each folder says how many traces it has and how many failed, and lists them
-newest first, or, in a recording, in the order they ran: each test's name, whether it failed or passed and how long ago
-it ran. `enter` on a folder closes or opens it. A repo's Info tab counts its
-traces. Projects with no Playwright repo and no shared traces don't get the
-list.
+`enter` on a folder closes or opens it. On a recording, the right panel
+shows what it is about, its tests' command and how they went, and the
+command that records it again. On a test, it shows its failure, its tags,
+its file, a summary of its [history](#history), and the link that opens it
+in Playwright's Trace Viewer, served by the `playwright` service at
+`http://playwright.localhost/trace/`, which must be running.
 
-With the cursor on a trace, the right panel shows the test, its failure, the
-file it is in, the command that runs it again, and the link that opens it.
-`enter` opens it in Playwright's Trace Viewer in your browser, served by the
-`playwright` service at `http://playwright.localhost/trace/`, which must be
-running; `y` copies the link.
+The Actions tab (`]`) lists what you can do to the test or recording under
+the cursor, and each action's key works from the list too:
 
-On a recording, the panel shows what it is about, each run's command and
-how it went, and the command that records it again, which `y` copies.
-
-The Actions tab (`]`) lists what you can do to the trace or folder under the
-cursor, and each action's key works from the list too:
-
-| Key | On a trace | On a folder |
+| Key | On a test | On a recording |
 | --- | --- | --- |
 | `enter` | replay it in the Trace Viewer | open or close it |
-| `r` | run its test again with `neptuno retest`, adding it to its [history](#history), or, in a recording, record the recording again | record the recording again, or run the folder's failed tests again |
-| `h` | show its test's [history](#history) | |
-| `d` | delete it and its `.json` | delete the recording, or the repo's traces |
-| `y` | copy its Trace Viewer link | copy the command that records the recording again |
+| `r` | record its recording again | record it again |
+| `h` | show the test's [history](#history) | |
+| `d` | delete its trace | delete the recording |
+| `y` | copy its Trace Viewer link | copy the command that records it again |
 
-`r` runs in the background, and the panel shows its last lines, with the
-rest in the repo's Logs tab. `d` asks first: `y` deletes, any other key
-cancels. A repo's test runs again with `bin/rails test <file:line>`, and a
-test that spans repos with `npx playwright test <file:line>` in the
-`playwright` service, so `r` needs the location the rails stack and
-neptuno's Playwright reporter save.
+`r` runs in the background, and the panel shows its last lines. `d` asks
+first: `y` deletes, any other key cancels.
 
 `neptuno up` makes the dashboard the first window of the session too, so
 attaching lands on it. Quitting it closes that window, and the next `neptuno`

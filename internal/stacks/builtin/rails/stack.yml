@@ -141,7 +141,7 @@ options:
 
         # Playwright traces record each test's browser actions, with
         # screenshots, the DOM and network calls, to step through in
-        # Playwright's Trace Viewer: the Neptuno dashboard's Traces list opens
+        # Playwright's Trace Viewer: http://playwright.localhost/trace/ opens
         # them. Each test's goes to tmp/playwright-traces/<test>.zip, next to a
         # .json that says how the test went. PLAYWRIGHT_TRACE picks which:
         #   failed (default)  keep the traces of tests that fail, and of tests

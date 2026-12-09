@@ -21,7 +21,7 @@ func newRecordCommand() *cobra.Command {
 		Short: "Run integration tests and keep their Playwright traces in a named recording",
 		Long: "Runs Playwright integration tests in tests/, the project's tests that drive\n" +
 			"its apps together, and keeps every test's trace, passing or not, in\n" +
-			"tests/recordings/<recording>. The dashboard's Traces list shows each\n" +
+			"tests/recordings/<recording>. The dashboard's Recordings list shows each\n" +
 			"recording as a folder, and enter replays a test in Playwright's Trace\n" +
 			"Viewer: every step with its screenshot, the page, console and network.\n\n" +
 			"The tests run with npx playwright test in the playwright service, in\n" +
@@ -93,7 +93,7 @@ func newRecordCommand() *cobra.Command {
 			if err := o.SaveRecording(rec); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "The dashboard's Traces list shows them in %s/; enter replays a test.\n", name)
+			fmt.Fprintf(out, "The dashboard's Recordings list shows them in %s/; enter replays a test.\n", name)
 			if failed != nil {
 				fmt.Fprintln(out, "Some tests failed; their traces show where.")
 				return failed
