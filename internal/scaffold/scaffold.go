@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 )
@@ -68,6 +69,11 @@ type templateData struct {
 	// Services are the chosen shared services, and All is the proxy
 	// followed by them.
 	Services, All []Service
+}
+
+// Has reports whether the project has the named shared service.
+func (d templateData) Has(name string) bool {
+	return slices.ContainsFunc(d.Services, func(s Service) bool { return s.Name == name })
 }
 
 // Init creates the project directory with the four convention folders,

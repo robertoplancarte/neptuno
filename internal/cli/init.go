@@ -38,7 +38,10 @@ func newInitCommand() *cobra.Command {
 			"Run in an existing project, with no name or with the project's folder, init\n" +
 			"offers the default services the project doesn't have yet and adds the ones\n" +
 			"you pick to compose.yml, the Caddyfile and environments/_shared/base.env.\n" +
-			"Services already there, and everything else in those files, are left alone.",
+			"Services already there, and everything else in those files, are left alone.\n\n" +
+			"It also moves a project made before s3.localhost to it: the proxy gets the\n" +
+			"s3.localhost network alias, env values of http://s3:8333 become\n" +
+			"http://s3.localhost, and rails repos' entrypoint.sh creates its bucket there.",
 		Example: "  neptuno init acme                           # pick services from a checklist\n" +
 			"  neptuno init acme --services postgres,valkey\n" +
 			"  neptuno init acme --services=               # only the proxy\n" +
@@ -148,9 +151,18 @@ func addServices(cmd *cobra.Command, root string, chosen []string, interactive b
 		}
 	}
 
+	upgraded, err := upgradeS3(cmd, root)
+	if err != nil {
+		return err
+	}
 	if chosen == nil {
 		if len(missing) == 0 {
-			fmt.Fprintf(out, "%s already has every default service: %s\n", name, strings.Join(have, ", "))
+			if !upgraded {
+				fmt.Fprintf(out, "%s already has every default service: %s\n", name, strings.Join(have, ", "))
+			}
+			return nil
+		}
+		if upgraded && !interactive {
 			return nil
 		}
 		if !interactive {
@@ -192,10 +204,35 @@ func addServices(cmd *cobra.Command, root string, chosen []string, interactive b
 	if err != nil {
 		return err
 	}
+	// A project made before s3.localhost that just got s3 needs the
+	// proxy's alias.
+	if _, err := upgradeS3(cmd, root); err != nil {
+		return err
+	}
 	if added {
 		fmt.Fprintf(out, "\nStart them with `neptuno up -d` or `%s up -d`.\n", engine.Current().ComposeCommand())
 	}
 	return nil
+}
+
+// upgradeS3 moves a project made before s3.localhost to it, and says what
+// it changed. It reports whether it changed anything.
+func upgradeS3(cmd *cobra.Command, root string) (bool, error) {
+	log, err := scaffold.UpgradeS3(root)
+	if len(log) == 0 {
+		return false, err
+	}
+	out := cmd.OutOrStdout()
+	changed := false
+	fmt.Fprintf(out, "Moved %s/ to %s, the S3 endpoint browsers reach too, so presigned URLs open in them:\n", filepath.Base(root), scaffold.S3Endpoint)
+	for _, l := range log {
+		fmt.Fprintf(out, "  %s\n", l)
+		changed = changed || !strings.HasPrefix(l, "note ")
+	}
+	if changed {
+		fmt.Fprintln(out, "Recreate the running containers with `neptuno up -d` so they get the new alias and endpoint.")
+	}
+	return changed, err
 }
 
 // pickDefaultServices shows a checklist of names with their descriptions.

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/robertoplancarte/neptuno/internal/scaffold"
 )
 
 func TestBuiltinStacksRender(t *testing.T) {
@@ -300,8 +302,18 @@ func TestRailsOptions(t *testing.T) {
 		t.Errorf("generate command is not valid sh: %v\n%s", err, out)
 	}
 	env, _ := s.Render("base.env", data)
-	if !strings.Contains(string(env), "# From the storage_s3 option\nAWS_ENDPOINT=http://s3:8333\n") || !strings.Contains(string(env), "S3_BUCKET=shop-development\n") {
+	if !strings.Contains(string(env), "# From the storage_s3 option\nAWS_ENDPOINT=http://s3.localhost\n") || !strings.Contains(string(env), "S3_BUCKET=shop-development\n") ||
+		!strings.Contains(string(env), "S3_CORS_ORIGINS=http://shop.localhost,http://*.shop.localhost\n") {
 		t.Errorf("base.env:\n%s", env)
+	}
+	// UpgradeS3 gives older repos the same bucket setup.
+	entry, _ := s.Render("entrypoint.sh", data)
+	if !strings.Contains(string(entry), scaffold.S3EntrypointBlock) {
+		t.Errorf("entrypoint.sh lacks scaffold.S3EntrypointBlock:\n%s", entry)
+	}
+	gen, _ = s.GenerateCommand(data)
+	if !strings.Contains(gen, "force_path_style: true") || strings.Contains(gen, "s3:8333") {
+		t.Errorf("storage_s3 generate = %s", gen)
 	}
 	proc, _ = s.Render("Procfile", data)
 	if strings.Contains(string(proc), "tailwind") {

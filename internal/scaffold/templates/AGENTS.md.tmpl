@@ -69,7 +69,40 @@ its commands in `repos/<repo>` with its env. Inside a container, other
 services are reached by their compose names (`postgres`, `valkey`), not
 `localhost`.
 
-## Subagents, one per repo
+{{if .Has "s3"}}## Object storage (S3)
+
+SeaweedFS is at `http://s3.localhost` (`S3_ENDPOINT`, and `AWS_ENDPOINT` in
+Rails repos) from the repos' containers and from this machine alike: the
+proxy has that name inside the compose network, and browsers here take every
+`*.localhost` name to the proxy. S3 SDKs sign presigned URLs for their
+endpoint's host, so a URL signed in a container opens in the browser, as a
+bucket's does in production.
+
+- Link to files the way production does: `url_for(attachment)`,
+  `rails_blob_path(attachment)` or `image_tag attachment`, which redirect to a
+  presigned URL. Don't add proxy routes (`rails_storage_proxy_path`,
+  `resolve_model_to_route = :rails_storage_proxy`) to make files load in
+  development.
+- Use path-style addressing (`force_path_style: true`):
+  `<bucket>.s3.localhost` reaches nothing.
+- Don't test it with `curl` inside a container. curl takes every
+  `*.localhost` name to 127.0.0.1 without asking DNS, so
+  `curl http://s3.localhost/...` fails there although the setup works. Use
+  the app's own language (`neptuno exec <repo> -- bin/rails runner ...`) or
+  `neptuno exec <repo> -- getent hosts s3.localhost`, which should print the
+  proxy's address, not 127.0.0.1.
+- Browsers that upload straight to a bucket (Active Storage direct uploads,
+  presigned PUTs) need the bucket's CORS rules to allow the app's origin.
+  Rails repos made with the `storage_s3` option set them when the bucket is
+  created, from `S3_CORS_ORIGINS`.
+- Rails sends SVGs as `Content-Disposition: attachment` unless
+  `config.active_storage.content_types_allowed_inline` includes
+  `image/svg+xml`. Only allow that when files are served from the storage
+  host, never through the app's own origin: an uploaded SVG can run script.
+- If the Caddyfile ever gets a `request_body` size limit, give the
+  `s3.localhost` site a large one, or big uploads fail.
+
+{{end}}## Subagents, one per repo
 
 `.claude/agents/<repo>.md` is a Claude Code subagent for each repo, named
 after it. It changes files in its own repo only and runs commands with

@@ -12,6 +12,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/env"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/scaffold"
 	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/state"
 	"github.com/robertoplancarte/neptuno/internal/tui"
@@ -40,6 +41,9 @@ func newUpCommand() *cobra.Command {
 			o, err := loadOrchestrator(cmd)
 			if err != nil {
 				return err
+			}
+			if scaffold.S3UpgradeNeeded(o.Project.Root) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: this project reaches S3 at %s, so presigned URLs don't open in the browser; run `neptuno init` to move it to %s\n", scaffold.OldS3Endpoint, scaffold.S3Endpoint)
 			}
 			extra, err := env.ParseAssignments(set)
 			if err != nil {

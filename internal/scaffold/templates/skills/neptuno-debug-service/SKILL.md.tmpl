@@ -18,6 +18,10 @@ Work from the outside in and stop at the first thing that is wrong.
    `depends_on` (postgres, valkey, s3). Check the env the repo gets with
    `neptuno env show <repo>`: hosts must be service names such as
    `postgres`, not `localhost`, because the repo runs in its own container.
+   S3 is the exception: it is `http://s3.localhost` everywhere, so presigned
+   URLs open in the browser. Don't check it with `curl` in a container, which
+   takes `*.localhost` to 127.0.0.1 itself; use
+   `neptuno exec <repo> -- getent hosts s3.localhost` or the app's language.
 4. **Processes.** Each Procfile line runs as
    `neptuno compose exec <repo> sh -c '<command>'` in a tmux pane, through
    `neptuno container-exec`. `neptuno status` explains a process that
