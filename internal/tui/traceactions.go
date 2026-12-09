@@ -35,15 +35,12 @@ func (m *dashboard) traceRerun(t orchestrate.Trace) rerun {
 	if t.Recording != "" {
 		return m.recordingRerun(t.Recording)
 	}
-	r := rerun{label: "Run " + traceTest(t) + " again, keeping its trace", targets: []string{t.Repo, testsAction(t.Repo)}}
-	switch {
-	case t.Shared():
-		r.note = "tests that span repos run with their own runner, in tests/"
-	case t.Location == "":
+	r := rerun{label: "Run " + traceTest(t) + " again, adding it to its history", targets: m.retestTargets(t.Repo)}
+	if t.Location == "" {
 		r.note = "its trace doesn't say where the test is"
-	default:
-		r.args = []string{"exec", t.Repo, "--", "env", "PLAYWRIGHT_TRACE=all", "bin/rails", "test", t.Location}
+		return r
 	}
+	r.args = []string{"retest", where(t.Repo), t.Location}
 	return r
 }
 
@@ -69,11 +66,7 @@ func (m *dashboard) folderRerun(it traceItem) rerun {
 	if name, ok := recordingOf(it.folder); ok {
 		return m.recordingRerun(name)
 	}
-	r := rerun{label: "Run " + folderName(it.folder) + "'s failed tests again", targets: []string{it.folder, testsAction(it.folder)}}
-	if it.folder == orchestrate.SharedTraces {
-		r.note = "tests that span repos run with their own runner, in tests/"
-		return r
-	}
+	r := rerun{label: "Run " + folderName(it.folder) + "'s failed tests again, adding them to their history", targets: m.retestTargets(it.folder)}
 	var locations []string
 	for _, t := range m.folderTraces(it.folder) {
 		if t.Failed() && t.Location != "" {
@@ -84,8 +77,18 @@ func (m *dashboard) folderRerun(it traceItem) rerun {
 		r.note = "no failed test says where it is"
 		return r
 	}
-	r.args = append([]string{"exec", it.folder, "--", "env", "PLAYWRIGHT_TRACE=all", "bin/rails", "test"}, locations...)
+	r.args = append([]string{"retest", where(it.folder)}, locations...)
 	return r
+}
+
+// retestTargets are the rows a re-run of repo's tests, or of the tests
+// that span repos, keeps busy: the repo, or the playwright service they
+// run in, and the folder's own, which its panels show.
+func (m *dashboard) retestTargets(repo string) []string {
+	if repo == orchestrate.SharedTraces {
+		return []string{orchestrate.PlaywrightService, testsAction(repo)}
+	}
+	return []string{repo, testsAction(repo)}
 }
 
 // folderTraces are the traces in a folder of the Traces list.

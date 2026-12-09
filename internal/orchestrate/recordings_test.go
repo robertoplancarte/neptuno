@@ -43,9 +43,13 @@ func TestRecordCollectsTheRunsTraces(t *testing.T) {
 	// A trace an earlier run left in the recording goes.
 	write(t, o.Project.Path(RecordingFolder("saved-cards"), "shop", "Stale.zip"), "old")
 
-	n, err := o.CollectTraces("saved-cards", "shop", before)
+	traces, err := o.NewTraces("shop", before)
+	n := len(traces)
 	if err != nil || n != 2 {
-		t.Fatalf("CollectTraces = %d, %v; want 2", n, err)
+		t.Fatalf("NewTraces = %d, %v; want 2", n, err)
+	}
+	if err := o.CollectTraces("saved-cards", "shop", traces); err != nil {
+		t.Fatal(err)
 	}
 	rec := Recording{Name: "saved-cards", About: "Paying with a saved card"}
 	rec.SetRun(RecordRun{Repo: "shop", Command: []string{"bin/rails", "test"}, Traces: 1})
@@ -100,7 +104,7 @@ func TestRecordingsServed(t *testing.T) {
 	if o.RecordingsServed() {
 		t.Error("an old trace server serves recordings")
 	}
-	write(t, o.Project.Path("compose.yml"), "services:\n  playwright:\n    command: playwright-traces _recordings\n")
+	write(t, o.Project.Path("compose.yml"), "services:\n  playwright:\n    command: playwright-traces _recordings _history\n")
 	if !o.RecordingsServed() {
 		t.Error("the new trace server doesn't serve recordings")
 	}

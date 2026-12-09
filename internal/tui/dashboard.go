@@ -71,6 +71,12 @@ type DashboardOptions struct {
 	// RecordingsServed reports whether the playwright service's Trace
 	// Viewer serves recordings. Nil says it does.
 	RecordingsServed func() bool
+	// History lists the tests' past runs, newest first, for their
+	// history. It runs off the UI goroutine. Nil lists none.
+	History func() ([]orchestrate.Trace, error)
+	// CommitsBetween lists a repo's commits from one SHA to another, for a
+	// test's history. Nil lists none.
+	CommitsBetween func(repo, from, to string) ([]string, error)
 	// OpenURL opens a link in the browser. Nil uses open, or xdg-open.
 	OpenURL func(url string) error
 }
@@ -136,6 +142,10 @@ type dashboard struct {
 	// the Trace Viewer opens their traces.
 	recordings       map[string]orchestrate.Recording
 	recordingsServed bool
+	// history is the tests' past runs, newest first, and historyOpen a
+	// test's history open in the right panel, or nil.
+	history     []orchestrate.Trace
+	historyOpen *historyView
 	// collapsed are the Traces list's folders that enter closed, by
 	// folderKey.
 	collapsed map[string]bool
@@ -386,6 +396,9 @@ func (m *dashboard) key(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.menu != nil {
 		return m, m.menuKey(key)
+	}
+	if m.historyOpen != nil {
+		return m, m.historyKeyPress(key)
 	}
 	if m.actionsFocus {
 		return m, m.actionsKey(key)
@@ -696,6 +709,8 @@ func (m *dashboard) compactView() string {
 		b.WriteString("\n" + m.envView())
 	} else if v, ok := m.currentVolume(); ok {
 		b.WriteString("\n" + m.volumePanel(v, max(40, m.width)) + "\n")
+	} else if m.historyOpen != nil {
+		b.WriteString("\n" + m.historyPanel(max(40, m.width)) + "\n")
 	} else if t, ok := m.currentTrace(); ok {
 		b.WriteString("\n" + m.tracePanel(t, max(40, m.width)) + "\n")
 	} else if it, ok := m.currentTraceFolder(); ok {

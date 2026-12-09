@@ -322,7 +322,13 @@ Tests that drive more than one repo, such as a Playwright suite that signs up
 in `shop` and checks out through `api`, belong to no one repo, so they live in
 `tests/` at the project root, which `neptuno init` makes along with the
 `playwright` service. Save their traces to `tests/tmp/playwright-traces`,
-which git ignores, and they show in the Traces list's `shared/` folder. A
+which git ignores, and they show in the Traces list's `shared/` folder.
+They run in the `playwright` service, where the browsers are and
+`http://<repo>.localhost` reaches each app: pin `@playwright/test` to the
+service's version in `tests/package.json`, install it once with
+`neptuno exec playwright -- sh -c 'cd /tests && npm install'`, then run them
+with `neptuno retest shared <file:line>` or
+[`neptuno record`](#recordings). A
 trace there is any `.zip` in that folder or up to three folders below it, so
 `@playwright/test` works with its config's `outputDir` set:
 
@@ -359,21 +365,44 @@ tests yourself:
 ```sh
 neptuno record saved-cards --about "Paying with a saved card" shop -- bin/rails test test/system/checkout_test.rb:42 test/system/cards_test.rb
 neptuno record saved-cards api -- bin/rails test test/system/wallet_test.rb
-neptuno record saved-cards shared -- npx playwright test checkout.spec.ts --trace on
+neptuno record saved-cards shared -- npx playwright test checkout.spec.ts
 neptuno record saved-cards        # record every run again
 ```
 
 `neptuno record` runs the command as `neptuno exec <repo>` does, with
 `PLAYWRIGHT_TRACE=all`, and copies the traces it saved to
-`tests/recordings/<recording>/<repo>/`. `shared` runs it on this machine in
-`tests/`, for tests that span repos. A recording keeps one run per repo, so
+`tests/recordings/<recording>/<repo>/`. `shared` runs it in the `playwright`
+service, in `tests/`, for [tests that span repos](#tests-that-span-repos);
+`npx playwright test` there gets `--trace on`, the traces folder as its
+output, and a reporter that saves each test's name, result and location in
+a `.json` beside its trace. A recording keeps one run per repo, so
 recording a repo again replaces that repo's traces in it. Its
 `recording.json` keeps `--about` and the commands, and is the one file
 there git doesn't ignore, so a team can share a recording's tests and each
 record it. The [Traces list](#traces-list) shows recordings first.
 
+#### History
+
+Every test `neptuno record` runs, and every test you run again with
+`neptuno retest` or the dashboard's `r`, also goes to its history in
+`tests/history/<repo>/<test>/<run>/`: the trace, how the test went, and the
+commit the repo was at, with its branch and whether it had uncommitted
+changes. Each test keeps its last 20 runs, and git ignores them.
+
+```sh
+neptuno retest shop test/system/checkout_test.rb:12
+neptuno retest shared checkout.spec.ts:8
+```
+
+On a trace, `h` in the dashboard opens its test's history: each run with
+its result, its commit and where the result changed, and, for the run under
+the cursor, its failure and the commits since the run before. `enter`
+replays that run in the Trace Viewer, so you can step through how the page
+behaved at each commit.
+
 Projects that got the `playwright` service before recordings existed have a
-Trace Viewer that can't open them; the dashboard says so. To update it, as
+Trace Viewer that can't open them or past runs, and mount `tests/` read-only,
+so the tests that span repos can't run there; the dashboard says so. To update it, as
 above, delete the `playwright` service from `compose.yml` and its site from
 the `Caddyfile`, then run `neptuno init --services playwright`.
 
@@ -749,15 +778,17 @@ cursor, and each action's key works from the list too:
 | Key | On a trace | On a folder |
 | --- | --- | --- |
 | `enter` | replay it in the Trace Viewer | open or close it |
-| `r` | run its test again with `PLAYWRIGHT_TRACE=all`, or, in a recording, record the recording again | record the recording again, or run the repo's failed tests again |
+| `r` | run its test again with `neptuno retest`, adding it to its [history](#history), or, in a recording, record the recording again | record the recording again, or run the folder's failed tests again |
+| `h` | show its test's [history](#history) | |
 | `d` | delete it and its `.json` | delete the recording, or the repo's traces |
 | `y` | copy its Trace Viewer link | copy the command that records the recording again |
 
 `r` runs in the background, and the panel shows its last lines, with the
 rest in the repo's Logs tab. `d` asks first: `y` deletes, any other key
-cancels. A repo's test runs again with `bin/rails test <file:line>`, so `r`
-needs the location the rails stack saves; tests that span repos run with
-their own runner, so run those from `tests/`.
+cancels. A repo's test runs again with `bin/rails test <file:line>`, and a
+test that spans repos with `npx playwright test <file:line>` in the
+`playwright` service, so `r` needs the location the rails stack and
+neptuno's Playwright reporter save.
 
 `neptuno up` makes the dashboard the first window of the session too, so
 attaching lands on it. Quitting it closes that window, and the next `neptuno`

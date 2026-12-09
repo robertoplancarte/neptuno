@@ -21,6 +21,8 @@ import (
 type tracesMsg struct {
 	list []orchestrate.Trace
 	err  error
+	// history is the tests' past runs.
+	history []orchestrate.Trace
 	// recs are the recordings, and served whether the Trace Viewer opens
 	// their traces.
 	recs   []orchestrate.Recording
@@ -29,7 +31,7 @@ type tracesMsg struct {
 
 // loadTraces lists the traces off the UI goroutine.
 func (m *dashboard) loadTraces() tea.Cmd {
-	list, recordings, served := m.opts.Traces, m.opts.Recordings, m.opts.RecordingsServed
+	list, recordings, served, history := m.opts.Traces, m.opts.Recordings, m.opts.RecordingsServed, m.opts.History
 	if list == nil {
 		return nil
 	}
@@ -38,6 +40,9 @@ func (m *dashboard) loadTraces() tea.Cmd {
 		msg := tracesMsg{list: traces, err: err, served: true}
 		if recordings != nil {
 			msg.recs, _ = recordings()
+		}
+		if history != nil {
+			msg.history, _ = history()
 		}
 		if served != nil {
 			msg.served = served()
@@ -104,7 +109,7 @@ func folderRank(folder string) int {
 // folder it was on.
 func (m *dashboard) setTraces(msg tracesMsg) {
 	before, on := m.currentTraceItem()
-	m.traces, m.tracesErr, m.recordingsServed = msg.list, msg.err, msg.served
+	m.traces, m.tracesErr, m.recordingsServed, m.history = msg.list, msg.err, msg.served, msg.history
 	m.recordings = map[string]orchestrate.Recording{}
 	for _, r := range msg.recs {
 		m.recordings[r.Name] = r
@@ -326,6 +331,9 @@ func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
 		return m.openTrace(t), true
 	case "r":
 		return m.startRerun(m.traceRerun(t)), true
+	case "h":
+		m.openHistory(t)
+		return nil, true
 	case "d":
 		m.askDelete(m.traceDeletion(t))
 		return nil, true
@@ -532,6 +540,9 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		}
 	}
 	add("File", filepath.ToSlash(filepath.Join(t.Folder(), t.File)))
+	if hist := m.historySummary(t); hist != "" {
+		add("History", hist+labelStyle.Render(" · h shows them"))
+	}
 	add("Size", byteSize(t.Size))
 	lines = append(lines, "")
 	lines = append(lines, m.confirmLines(m.traceDeletion(t))...)
@@ -542,7 +553,8 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 	lines = append(lines,
 		keyStyle.Render("enter")+" replays it in Playwright's Trace Viewer, in your browser:",
 		"  "+hyperlink(proxy.Link{URL: m.traceURL(t)}),
-		keyStyle.Render("y")+" copies that link, "+keyStyle.Render("r")+" runs it again, "+keyStyle.Render("d")+" deletes it; [ ] shows every action.",
+		keyStyle.Render("y")+" copies that link, "+keyStyle.Render("r")+" runs it again, "+keyStyle.Render("h")+" shows its past runs, "+keyStyle.Render("d")+" deletes it;",
+		"[ ] shows every action.",
 		"",
 		labelStyle.Render("Step through each action with its screenshot, the DOM before and"),
 		labelStyle.Render("after, console output and network calls."))

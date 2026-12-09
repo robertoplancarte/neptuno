@@ -173,37 +173,41 @@ func stamp(path string) fileStamp {
 	return fileStamp{st.ModTime(), st.Size()}
 }
 
-// CollectTraces copies the traces repo's TracesDir gained or changed since
-// before was taken, each with the .json beside it, into the recording's
-// subfolder for repo, after emptying that subfolder: the traces of the
-// repo's earlier run there are replaced. It returns how many it copied.
-func (o *Orchestrator) CollectTraces(name, repo string, before TraceSnapshot) (int, error) {
+// NewTraces lists the traces repo's TracesDir gained or changed since
+// before was taken: the ones a run saved.
+func (o *Orchestrator) NewTraces(repo string, before TraceSnapshot) ([]Trace, error) {
 	list, err := readTraces(repo, o.Project.Path(TracesFolder(repo)), maxTraceDepth)
-	if err != nil {
-		return 0, err
-	}
-	dest := o.Project.Path(filepath.Join(RecordingFolder(name), repo))
-	if err := os.RemoveAll(dest); err != nil {
-		return 0, err
-	}
-	n := 0
+	var out []Trace
 	for _, t := range list {
 		if was, ok := before[t.File]; ok && was == stamp(t.Path) {
 			continue
 		}
+		out = append(out, t)
+	}
+	return out, err
+}
+
+// CollectTraces copies traces, each with the .json beside it, into the
+// recording's subfolder for repo, after emptying that subfolder: the
+// traces of the repo's earlier run there are replaced.
+func (o *Orchestrator) CollectTraces(name, repo string, traces []Trace) error {
+	dest := o.Project.Path(filepath.Join(RecordingFolder(name), repo))
+	if err := os.RemoveAll(dest); err != nil {
+		return err
+	}
+	for _, t := range traces {
 		to := filepath.Join(dest, filepath.FromSlash(t.File))
 		if err := copyFile(t.Path, to); err != nil {
-			return n, err
+			return err
 		}
 		json := strings.TrimSuffix(t.Path, ".zip") + ".json"
 		if _, err := os.Stat(json); err == nil {
 			if err := copyFile(json, strings.TrimSuffix(to, ".zip")+".json"); err != nil {
-				return n, err
+				return err
 			}
 		}
-		n++
 	}
-	return n, nil
+	return nil
 }
 
 func copyFile(from, to string) error {
@@ -271,8 +275,9 @@ func (o *Orchestrator) recordingTraces() ([]Trace, error) {
 	return all, errors.Join(errs...)
 }
 
-// RecordingsServed reports whether the playwright service's Trace Viewer,
-// as compose.yml runs it, serves recordings: projects made before
+// RecordingsServed reports whether the playwright service, as compose.yml
+// runs it, serves recordings and past runs in its Trace Viewer, and can
+// write tests/ to run the tests that span repos: projects made before
 // recordings existed serve only the repos' and shared traces.
 func (o *Orchestrator) RecordingsServed() bool {
 	b, err := os.ReadFile(o.Project.Path("compose.yml"))
@@ -280,5 +285,5 @@ func (o *Orchestrator) RecordingsServed() bool {
 		return true
 	}
 	c := string(b)
-	return !strings.Contains(c, "playwright-traces") || strings.Contains(c, RecordingsViewerRoot)
+	return !strings.Contains(c, "playwright-traces") || strings.Contains(c, HistoryViewerRoot)
 }

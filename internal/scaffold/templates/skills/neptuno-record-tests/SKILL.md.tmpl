@@ -60,17 +60,24 @@ tests to run in that repo:
 ```sh
 neptuno record saved-cards --about "Paying with a saved card" shop -- bin/rails test test/system/checkout_test.rb:42 test/system/cards_test.rb
 neptuno record saved-cards api -- bin/rails test test/system/wallet_test.rb
-neptuno record saved-cards shared -- npx playwright test checkout.spec.ts --trace on
+neptuno record saved-cards shared -- npx playwright test checkout.spec.ts
 ```
 
 - `--about` says what the recording shows; the dashboard displays it.
 - A recording keeps one run per repo: recording the same repo again
   replaces that repo's traces in it. `neptuno record saved-cards` with no
   repo records every run again, after the code changes.
+- `shared` runs the tests that span repos in the playwright service, in
+  `tests/`; `npx playwright test` there gets `--trace on` and a reporter
+  that saves where each test is, so don't add them.
 - For RSpec, run `bundle exec rspec spec/system/...`. Rails repos made with
   the `playwright` option record traces on their own; another test suite
   has to save `.zip` traces to `tmp/playwright-traces` (see the
   `neptuno-system-tests` skill).
+- Every test it runs also goes to that test's history, with the commit the
+  repo is at, so the developer can compare runs as the code changes. To run
+  single tests again without a recording, `neptuno retest <repo|shared>
+  <file:line>...` does the same.
 - It prints how many traces it kept. None means the tests didn't record:
   check the repo saves traces before trying again.
 

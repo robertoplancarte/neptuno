@@ -102,3 +102,37 @@ func TestRecordRefusesBadArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestRetest(t *testing.T) {
+	root := execProject(t)
+	saved := runRecorded
+	t.Cleanup(func() { runRecorded = saved })
+	var runs []orchestrate.RecordRun
+	runRecorded = func(o *orchestrate.Orchestrator, run orchestrate.RecordRun) (int, error) {
+		runs = append(runs, run)
+		dir := o.Project.Path(orchestrate.TracesFolder(run.Repo), "pays")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return 0, err
+		}
+		os.WriteFile(filepath.Join(dir, "trace.json"), []byte(`{"test": "a.spec.ts › pays", "result": "failed", "location": "a.spec.ts:3", "finished_at": "2026-12-09T10:00:00Z"}`), 0o644)
+		return 1, os.WriteFile(filepath.Join(dir, "trace.zip"), []byte("zip"), 0o644)
+	}
+	t.Chdir(root)
+	cmd := newRetestCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"shared", "a.spec.ts:3"})
+	err := cmd.Execute()
+	var status exitStatus
+	if !errors.As(err, &status) {
+		t.Fatalf("err = %v\n%s", err, out.String())
+	}
+	if len(runs) != 1 || runs[0].Repo != orchestrate.SharedTraces || strings.Join(runs[0].Command, " ") != "npx playwright test a.spec.ts:3" {
+		t.Errorf("ran %+v", runs)
+	}
+	runDirs, _ := filepath.Glob(filepath.Join(root, "tests/history/_shared/a.spec.ts_pays/20261209T100000Z*/trace.zip"))
+	if len(runDirs) != 1 {
+		t.Errorf("history has %q\n%s", runDirs, out.String())
+	}
+}

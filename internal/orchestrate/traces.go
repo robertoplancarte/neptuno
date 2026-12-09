@@ -49,6 +49,11 @@ type Trace struct {
 	// Recording is the recording that keeps it, or "" for a trace in its
 	// repo's TracesDir.
 	Recording string
+	// Run is, for a past run in HistoryDir, its folder there, such as
+	// shop/CheckoutTest_test_paying/20261209T101500Z-abc1234, and Commit
+	// the commit the repo was at, when known.
+	Run    string
+	Commit *Commit
 	// Test names the test, such as CheckoutTest#test_paying_by_card.
 	Test string
 	// Result is how the test went: passed, failed, error or skipped, or ""
@@ -80,6 +85,9 @@ func (t Trace) Shared() bool { return t.Repo == SharedTraces }
 // trace: the root of its Trace Viewer link, a repo, SharedTraces or
 // RecordingsViewerRoot, and the file's path under it, with forward slashes.
 func (t Trace) ViewerPath() (root, file string) {
+	if t.Run != "" {
+		return HistoryViewerRoot, t.Run + "/" + t.File
+	}
 	if t.Recording != "" {
 		return RecordingsViewerRoot, t.Recording + "/" + t.Repo + "/" + t.File
 	}
@@ -88,6 +96,9 @@ func (t Trace) ViewerPath() (root, file string) {
 
 // Folder is the trace's folder in the project, relative to its root.
 func (t Trace) Folder() string {
+	if t.Run != "" {
+		return filepath.Join(HistoryDir, filepath.FromSlash(t.Run))
+	}
 	if t.Recording != "" {
 		return filepath.Join(RecordingFolder(t.Recording), t.Repo)
 	}

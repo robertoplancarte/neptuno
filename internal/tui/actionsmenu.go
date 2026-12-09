@@ -57,6 +57,11 @@ func (m *dashboard) availableActions() []menuAction {
 		add("enter", "Replay "+traceTest(t)+" in Playwright's Trace Viewer", m.cantOpen(t))
 		r := m.traceRerun(t)
 		add("r", r.label, r.note)
+		note := ""
+		if len(m.testHistory(t.Repo, t.Test)) == 0 {
+			note = "none yet; r starts it"
+		}
+		add("h", "Show its past runs, with their commits", note)
 		add("y", "Copy the Trace Viewer link", "")
 		add("d", "Delete "+m.traceDeletion(t).what, "")
 		add("f", "Refresh the lists", "")

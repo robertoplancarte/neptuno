@@ -106,7 +106,7 @@ func TestPlaywrightIsOptIn(t *testing.T) {
 		`"$$pw" run-server --host 0.0.0.0 --port 3000 &`,
 		`net.connect(80, "proxy")`,
 		`}).listen(9323, "0.0.0.0");' "$$(dirname "$$pw")/../playwright-core/lib/vite/traceViewer" &`,
-		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]`,
+		`volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests"]`,
 		"\n  playwright:\n",
 	} {
 		if !strings.Contains(compose, want) {

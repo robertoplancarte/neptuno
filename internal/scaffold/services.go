@@ -98,6 +98,10 @@ const SharedTraces = "_shared"
 // a repo: they are in tests/recordings.
 const RecordingsTraces = "_recordings"
 
+// HistoryTraces names the tests' past runs in Trace Viewer links, in place
+// of a repo: they are in tests/history.
+const HistoryTraces = "_history"
+
 // TraceViewerURL is where this machine opens one of a repo's Playwright
 // traces, a file in repos/<repo>/tmp/playwright-traces, or, for repo
 // SharedTraces, in tests/tmp/playwright-traces: the playwright service's
@@ -121,6 +125,19 @@ Put tests that drive more than one repo here, such as a Playwright suite
 that signs up in one app and checks out in another. Each repo's own tests
 stay in its repo.
 
+They run in the playwright service, in /tests, where the browsers are and
+http://<repo>.localhost reaches each app. Pin @playwright/test to the
+service's version in package.json, install it there once, and run them:
+
+` + "```sh" + `
+neptuno exec playwright -- sh -c 'cd /tests && npm install'
+neptuno retest shared checkout.spec.ts:12
+neptuno record checkout shared -- npx playwright test checkout.spec.ts
+` + "```" + `
+
+neptuno retest and record add --trace on, the output folder below and a
+reporter that saves where each test is, so the dashboard can run it again.
+
 Save their Playwright traces to tmp/playwright-traces here, which git
 ignores: the dashboard lists them in the Traces list's shared folder, and
 the playwright service's Trace Viewer opens them. A trace is any .zip in
@@ -140,8 +157,9 @@ that folder or up to three folders below it, so @playwright/test's
 // /trace/, the same Trace Viewer `playwright show-trace` serves, and each
 // repo's traces at /traces/<repo>/<file>.zip from the read-only /repos
 // mount, those of tests that span repos at /traces/_shared/<file>.zip
-// from /tests, and recordings' at /traces/_recordings/<recording>/<repo>/<file>.zip
-// from /tests/recordings. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
+// from /tests, recordings' at /traces/_recordings/<recording>/<repo>/<file>.zip
+// from /tests/recordings, and past runs' at /traces/_history/<repo>/<test>/<run>/trace.zip
+// from /tests/history. <file> may be in subfolders. It is single-quoted shell, so it has no single quotes, and its $
 // are doubled for compose.
 const traceServer = `node -e '
         const http = require("http"), fs = require("fs"), path = require("path");
@@ -159,6 +177,7 @@ const traceServer = `node -e '
             if (!file.startsWith(viewer + path.sep)) file = "";
           } else if (parts[0] === "traces" && parts.length >= 3 && parts.length <= 8 && parts.slice(1).every((p) => name.test(p)) && parts[parts.length - 1].endsWith(".zip")) {
             if (parts[1] === "_recordings") file = path.join("/tests", "recordings", ...parts.slice(2));
+            else if (parts[1] === "_history") file = path.join("/tests", "history", ...parts.slice(2));
             else if (parts.length <= 6) file = path.join(parts[1] === "_shared" ? "/tests" : path.join("/repos", parts[1]), "tmp", "playwright-traces", ...parts.slice(2));
           } else if (url.pathname === "/trace") {
             res.writeHead(302, { location: "/trace/index.html" });
@@ -393,9 +412,11 @@ playwright:
       wait -n
   # The repos' system tests save Playwright traces in
   # repos/<repo>/tmp/playwright-traces, and tests that span repos in
-  # tests/tmp/playwright-traces, and neptuno record keeps recordings in
-  # tests/recordings, which the Trace Viewer reads here.
-  volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests:ro"]
+  # tests/tmp/playwright-traces, and neptuno record and retest keep
+  # recordings and past runs in tests/recordings and tests/history, which
+  # the Trace Viewer reads here. Tests that span repos run here too, in
+  # /tests, so it can write their traces.
+  volumes: ["playwright:/root/.npm", "./repos:/repos:ro", "./tests:/tests"]
   depends_on: [proxy]
 `,
 		Volumes: []string{"playwright"},

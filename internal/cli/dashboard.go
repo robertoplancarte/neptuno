@@ -110,6 +110,8 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 		Traces:           func() ([]orchestrate.Trace, error) { return live.get().Traces() },
 		Recordings:       func() ([]orchestrate.Recording, error) { return live.get().Recordings() },
 		RecordingsServed: func() bool { return live.get().RecordingsServed() },
+		History:          func() ([]orchestrate.Trace, error) { return live.get().History() },
+		CommitsBetween:   func(repo, from, to string) ([]string, error) { return live.get().CommitsBetween(repo, from, to) },
 	})
 }
 

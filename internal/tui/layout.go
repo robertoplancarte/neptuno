@@ -363,6 +363,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.envView()
 	case m.menu != nil:
 		text = m.menuView()
+	case m.historyOpen != nil:
+		text = m.historyPanel(width)
 	case m.tab == tabActions && m.confirm == "":
 		text = m.actionsView()
 	case onVolume:
@@ -423,6 +425,7 @@ func (m *dashboard) keyBar(width int) string {
 	if m.menu != nil {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "do it"}, {"esc", "cancel"}}
 	}
+
 	if _, ok := m.currentVolume(); ok && m.envs == nil && m.menu == nil {
 		keys = [][2]string{{"enter", "clear volume"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"n", "add repo"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
@@ -452,6 +455,9 @@ func (m *dashboard) keyBar(width int) string {
 	}
 	if m.actionsFocus {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "run it"}, {"esc", "back"}, {"other keys", "work as usual"}}
+	}
+	if m.historyOpen != nil {
+		keys = [][2]string{{"↑↓", "choose run"}, {"enter", "replay it"}, {"y", "copy link"}, {"esc", "back"}}
 	}
 	if m.searchActive() && m.envs == nil && m.menu == nil && !m.actionsFocus && m.confirm == "" {
 		// n and N move between matches now, so n doesn't add a repo.
