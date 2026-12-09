@@ -549,11 +549,17 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		}
 	case "c":
 		return m, m.claude()
+	case "g":
+		if ok {
+			return m, m.lazygit(row)
+		}
 	case "enter":
 		switch {
 		case m.onAddRepo:
 			m.openAddForm()
 		case !ok:
+		case m.tab == tabLazygit:
+			return m, m.lazygit(row)
 		case !row.Repo:
 			m.message = row.Name + " is a container; it has no window"
 		case !row.Window:

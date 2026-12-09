@@ -704,13 +704,16 @@ place.
 
 The screen is split into panels: the project, the repos and the services
 stacked on the left with the volumes under them, the focused list's border highlighted, and on the
-right a panel for the row under the cursor with four tabs. **Info** has the
+right a panel for the row under the cursor with five tabs. **Info** has the
 details above plus the URLs the row answers on through the proxy, read from
 the Caddyfile's sites; terminals with OSC 8 hyperlinks make them clickable
 (in tmux, set `terminal-features` to include `hyperlinks`). **Env** has the repo's resolved variables and the file each
 came from (as `neptuno env show` prints them), and **Logs** follows the
 container's output (`docker compose logs`); a `run: host` repo's output is in
-its window. **Actions** lists everything you can do to the row under the
+its window. **Lazygit** shows the repo's branch and whether it has
+uncommitted changes; press `enter` there, or `g` from any tab, to run
+[lazygit](https://github.com/jesseduffield/lazygit) in `repos/<repo>` on the
+host. It takes the dashboard's pane until you quit it with `q`. **Actions** lists everything you can do to the row under the
 cursor, each with its key, and says why one can't run right now (a stopped
 repo has no window to open, say); press `enter` there to pick one with the
 arrows, or press its key from anywhere as before. Volumes get the Actions tab
@@ -731,6 +734,7 @@ to a plain list.
 | `r` | restart a repo's processes |
 | `e` | switch a repo's env, then restart it if it is running |
 | `c` | move to Claude Code, in the pane below the dashboard |
+| `g` | open lazygit in the repo's folder, `repos/<repo>`; quit it to come back |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
 | `n` | add a repo (see below) |
 | `/` | search the focused list, as in vim (see below) |

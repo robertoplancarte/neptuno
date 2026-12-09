@@ -199,6 +199,10 @@ func TestDashboardPanels(t *testing.T) {
 	if view := m.View(); m.tab != tabLogs || !strings.Contains(view, "api booted") {
 		t.Errorf("Logs tab:\n%s", view)
 	}
+	key(m, "]")
+	if view := m.View(); m.tab != tabLazygit || !strings.Contains(view, "repos/api") || !strings.Contains(view, "enter lazygit") {
+		t.Errorf("Lazygit tab:\n%s", view)
+	}
 	key(m, "]", "]")
 	if m.tab != tabInfo {
 		t.Errorf("tabs do not wrap: %d", m.tab)

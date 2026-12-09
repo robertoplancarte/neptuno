@@ -94,6 +94,7 @@ func (m *dashboard) availableActions() []menuAction {
 		}
 		add("r", "Restart "+r.Name+"'s processes", note)
 		add("e", "Switch "+r.Name+"'s env (now "+r.Env+")", "")
+		add("g", "Open lazygit in repos/"+r.Name, m.lazygitNote(r))
 		if len(r.MCP) > 0 {
 			add("m", "Copy or add "+r.Name+"'s MCP servers", "")
 		}
