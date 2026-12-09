@@ -18,10 +18,11 @@ const (
 	tabInfo = iota
 	tabEnv
 	tabLogs
+	tabLazygit
 	tabActions
 )
 
-var tabNames = []string{"Info", "Env", "Logs", "Actions"}
+var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions"}
 
 var (
 	focusColor   = lipgloss.Color("2")
@@ -45,7 +46,7 @@ func (m *dashboard) panelKey() string {
 		return fmt.Sprintf("volume:%s:%t", v.Name, v.Exists)
 	}
 	r, ok := m.current()
-	if !ok || m.tab == tabInfo || m.tab == tabActions {
+	if !ok || m.tab == tabInfo || m.tab == tabLazygit || m.tab == tabActions {
 		return ""
 	}
 	if m.tab == tabLogs {
@@ -379,6 +380,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = "compose.yml has no services yet; press n to add a repo."
 	case m.tab == tabInfo:
 		text = m.details(r)
+	case m.tab == tabLazygit:
+		text = m.lazygitText(r)
 	case m.panel.key != m.panelKey():
 		text = labelStyle.Render("Loading…")
 		if m.tab == tabLogs {
@@ -413,9 +416,11 @@ func (m *dashboard) rightLines(height, width int) []string {
 
 func (m *dashboard) keyBar(width int) string {
 	keys := [][2]string{{"enter", "open"}, {"u", "up"}, {"s", "stop"}, {"r", "restart"}, {"b", "rebuild"}, {"e", "env"},
-		{"c", "claude"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
+		{"c", "claude"}, {"g", "lazygit"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
 	if m.tab == tabActions {
 		keys[0] = [2]string{"enter", "choose action"}
+	} else if r, ok := m.current(); ok && r.Repo && m.tab == tabLazygit && !m.onAddRepo {
+		keys[0] = [2]string{"enter", "lazygit"}
 	} else if m.onAddRepo {
 		keys = [][2]string{{"enter", "add a repo"}, {"↓ →", "services"}, {"[ ]", "tab"}, {"c", "claude"}, {"f", "refresh"}, {"q", "quit"}}
 	}

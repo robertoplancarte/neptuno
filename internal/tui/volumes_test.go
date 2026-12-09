@@ -171,7 +171,7 @@ func TestArrowsMoveBetweenListsAndBracketsBetweenTabs(t *testing.T) {
 		t.Errorf("[ [ went to tab %d, want Actions", m.tab)
 	}
 	key(m, "[")
-	if m.tab != tabLogs {
-		t.Errorf("[ [ [ went to tab %d, want Logs", m.tab)
+	if m.tab != tabLazygit {
+		t.Errorf("[ [ [ went to tab %d, want Lazygit", m.tab)
 	}
 }
