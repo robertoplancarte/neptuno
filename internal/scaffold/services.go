@@ -62,9 +62,41 @@ var Proxy = Service{
   volumes:
     - ./Caddyfile:/etc/caddy/Caddyfile:ro
     - caddy:/data
-`,
+` + indentLines(ProxyAliases, "  "),
 	Volumes: []string{"caddy"},
 }
+
+// S3Host is the name the s3 service is reached by, from the repos'
+// containers and from this machine alike: browsers resolve every *.localhost
+// name to 127.0.0.1, where the proxy listens, and containers reach the proxy
+// by this network alias. S3 SDKs sign presigned URLs for their endpoint's
+// host, so a URL signed in a container opens in a browser too.
+const S3Host = "s3.localhost"
+
+// S3Endpoint is the s3 service's endpoint, which repos get as S3_ENDPOINT
+// (and Rails repos as AWS_ENDPOINT). Use path-style addressing with it:
+// <bucket>.s3.localhost reaches nothing.
+const S3Endpoint = "http://" + S3Host
+
+// indentLines puts indent before each of text's lines.
+func indentLines(text, indent string) string {
+	lines := strings.SplitAfter(text, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = indent + l
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+// ProxyAliases are the proxy service's network aliases, its compose entry's
+// last lines, at the indentation of its other keys.
+const ProxyAliases = `# Containers reach S3 through the proxy by the same name browsers use, so
+# presigned URLs signed for ` + S3Host + ` work in both places.
+networks:
+  default:
+    aliases: [` + S3Host + `]
+`
 
 // The Playwright the playwright service runs. Test clients must match its
 // minor version, as must the rails stack's playwright option.
@@ -317,7 +349,7 @@ PGPASSWORD=postgres
 		Name:        "s3",
 		Title:       "SeaweedFS S3",
 		Description: "SeaweedFS, S3-compatible object storage",
-		Address:     "s3:8333",
+		Address:     S3Endpoint,
 		Hosts:       []string{"localhost:8333", "http://s3.localhost"},
 		Compose: `s3:
   image: chrislusf/seaweedfs
@@ -327,7 +359,12 @@ PGPASSWORD=postgres
 `,
 		Volumes: []string{"s3"},
 		Site:    "http://s3.localhost {\n\treverse_proxy s3:8333\n}",
-		Env:     "S3_ENDPOINT=http://s3:8333\n",
+		// Not http://s3:8333: SDKs sign presigned URLs for the endpoint's
+		// host, and browsers can't reach that one. See S3Host.
+		Env: `# SeaweedFS S3, through the proxy, by the name browsers use too; use
+# path-style addressing (force_path_style) with it.
+S3_ENDPOINT=` + S3Endpoint + `
+`,
 	},
 	{
 		Name:        "mailpit",

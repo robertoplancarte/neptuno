@@ -48,17 +48,42 @@ set_aside_old_database() {
     end
   ' && rm -f tmp/neptuno-new-app
 }
-# The storage_s3 option keeps uploads in this bucket on SeaweedFS. It is
-# created in the background, as SeaweedFS can take a while to start. 409 means
-# it already exists, as on every start after the first.
+# The storage_s3 option keeps uploads in this bucket on SeaweedFS, at
+# AWS_ENDPOINT, http://s3.localhost: the proxy, by the name browsers use too.
+# It is created in the background, as SeaweedFS can take a while to start. 409
+# means it already exists, as on every start after the first. curl takes every
+# *.localhost name to 127.0.0.1 without asking DNS, so s3_curl hands it the
+# address the name has in this container (Ruby and the AWS SDKs ask DNS).
 if [ -n "$S3_BUCKET" ] && [ -n "$AWS_ENDPOINT" ]; then
   (
+    s3_host=${AWS_ENDPOINT#*://} && s3_host=${s3_host%%/*}
+    case "$s3_host" in
+    *:*) s3_port=${s3_host##*:} s3_host=${s3_host%:*} ;;
+    *) case "$AWS_ENDPOINT" in https:*) s3_port=443 ;; *) s3_port=80 ;; esac ;;
+    esac
+    s3_curl() {
+      s3_ip=$(getent hosts "$s3_host" | awk 'NR == 1 { print $1 }')
+      curl -s ${s3_ip:+--resolve "$s3_host:$s3_port:$s3_ip"} "$@"
+    }
     for _ in $(seq 1 120); do
-      status=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$AWS_ENDPOINT/$S3_BUCKET")
-      case "$status" in 200 | 409) exit 0 ;; esac
+      status=$(s3_curl -o /dev/null -w '%{http_code}' -X PUT "$AWS_ENDPOINT/$S3_BUCKET")
+      case "$status" in 200 | 409) break ;; esac
       sleep 2
     done
-    echo "entrypoint.sh: could not create bucket $S3_BUCKET at $AWS_ENDPOINT (last HTTP status: $status)" >&2
+    case "$status" in 200 | 409) ;; *)
+      echo "entrypoint.sh: could not create bucket $S3_BUCKET at $AWS_ENDPOINT (last HTTP status: $status)" >&2
+      exit 1
+      ;;
+    esac
+    # Pages on S3_CORS_ORIGINS, a comma-separated list, may upload straight to
+    # the bucket (Active Storage direct uploads, presigned PUTs), as in
+    # production. It is set once: rules the bucket has are left alone.
+    [ -n "$S3_CORS_ORIGINS" ] || exit 0
+    [ "$(s3_curl -o /dev/null -w '%{http_code}' "$AWS_ENDPOINT/$S3_BUCKET?cors")" = 404 ] || exit 0
+    origins=$(printf '%s\n' "$S3_CORS_ORIGINS" | tr ',' '\n' |
+      sed -n 's|^ *\([^ ][^ ]*\) *$|<AllowedOrigin>\1</AllowedOrigin>|p' | tr -d '\n')
+    s3_curl -f -o /dev/null -X PUT "$AWS_ENDPOINT/$S3_BUCKET?cors" --data-binary "<CORSConfiguration><CORSRule>$origins<AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>POST</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>" ||
+      echo "entrypoint.sh: could not set the CORS rules of bucket $S3_BUCKET" >&2
   ) &
 fi
 

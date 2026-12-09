@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -305,6 +306,13 @@ func (a *Adder) backfillSharedEnv(services []string) error {
 		}
 	}
 	log, err := scaffold.BackfillEnv(a.Project.Root, have)
+	if err == nil && slices.Contains(have, "s3") {
+		// The stacks reach s3 at http://s3.localhost, which needs the
+		// proxy's alias.
+		var more []string
+		more, err = scaffold.UpgradeS3(a.Project.Root)
+		log = append(log, more...)
+	}
 	for _, l := range log {
 		fmt.Fprintf(a.Log, "  %s\n", l)
 	}

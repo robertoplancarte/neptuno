@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robertoplancarte/neptuno/internal/scaffold"
+
 	"github.com/robertoplancarte/neptuno/internal/tui"
 )
 
@@ -206,4 +208,46 @@ func createAndAdd(t *testing.T, dir string) (string, error) {
 	}
 	err := addServices(cmd, dir+"/acme", nil, true)
 	return out.String(), err
+}
+
+func TestInitMovesAnOldProjectToS3Localhost(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if out, err := runInit(t, "acme", "--no-git", "--services", "s3"); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	// Make it look like a project from before s3.localhost.
+	compose := readFile(t, "acme/compose.yml")
+	aliases := "    # Containers reach S3" + strings.SplitN(scaffold.ProxyAliases, "# Containers reach S3", 2)[1]
+	aliases = strings.ReplaceAll(strings.TrimSuffix(aliases, "\n"), "\n", "\n    ") + "\n"
+	old := strings.Replace(compose, aliases, "", 1)
+	if old == compose {
+		t.Fatalf("no alias block in compose.yml:\n%s", compose)
+	}
+	env := strings.Replace(readFile(t, "acme/environments/_shared/base.env"), "S3_ENDPOINT=http://s3.localhost", "S3_ENDPOINT=http://s3:8333", 1)
+	if err := os.WriteFile("acme/compose.yml", []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("acme/environments/_shared/base.env", []byte(env), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !scaffold.S3UpgradeNeeded("acme") {
+		t.Fatalf("the old project doesn't need the upgrade:\n%s", old)
+	}
+
+	// Without --services, in a script, init upgrades and stops there.
+	out, err := runInit(t, "acme")
+	if err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	for _, want := range []string{"Moved acme/ to http://s3.localhost", "added   compose.yml proxy network alias s3.localhost", "updated environments/_shared/base.env", "neptuno up -d"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if got := readFile(t, "acme/compose.yml"); got != compose {
+		t.Errorf("compose.yml:\n%s\nwant:\n%s", got, compose)
+	}
+	if scaffold.S3UpgradeNeeded("acme") {
+		t.Error("still needs the upgrade")
+	}
 }
