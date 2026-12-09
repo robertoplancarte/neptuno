@@ -143,7 +143,7 @@ func runAndKeep(o *orchestrate.Orchestrator, out io.Writer, repo string, command
 		return traces, status, err
 	}
 	if len(traces) == 0 {
-		fmt.Fprintf(out, "warning: the run saved no traces in %s. A repo's tests need to write .zip traces there; see Repos' own browser tests in Neptuno's README\n", filepath.ToSlash(orchestrate.TracesFolder(repo)))
+		fmt.Fprintf(out, "warning: the run saved no traces in %s. Rails repos made with the playwright option save them; other test suites need to write .zip traces there\n", filepath.ToSlash(orchestrate.TracesFolder(repo)))
 	}
 	if err := o.ArchiveTraces(repo, traces); err != nil {
 		fmt.Fprintln(out, "warning: could not add the traces to their history: "+err.Error())
