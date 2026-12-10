@@ -1,9 +1,13 @@
 ---
 name: neptuno-system-tests
-description: Set up, run or debug a repo's browser (system) tests against the project's shared Playwright service, including apps that serve subdomains or custom domains (multitenant apps), and keeping or reading Playwright traces. Use when system tests can't reach the app, a host doesn't resolve, or you need a trace of a test.
+description: Set up, run or debug a repo's own browser (system) tests, in its test/system or spec/ suite, against the project's shared Playwright service, including apps that serve subdomains or custom domains (multitenant apps), and keeping or reading Playwright traces. Use when a repo's system tests can't reach the app, a host doesn't resolve, or you need a trace of one. Not for writing integration or end-to-end tests: those go in tests/ at the project root (the neptuno-record-tests skill).
 ---
 
-# Browser tests in {{.Name}}
+# Repos' own browser tests in {{.Name}}
+
+This skill is about a repo's own system tests. Integration and end-to-end
+tests that drive the apps through a browser go in `tests/` at the project
+root, not in a repo: follow the `neptuno-record-tests` skill for those.
 
 Repos' system tests drive Chromium in the `playwright` service, through its
 server at `PLAYWRIGHT_SERVER_URL` (`ws://playwright:3000/`). The browser is

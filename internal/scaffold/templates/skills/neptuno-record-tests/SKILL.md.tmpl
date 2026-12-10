@@ -1,15 +1,15 @@
 ---
 name: neptuno-record-tests
-description: Find the Playwright integration tests in tests/ that cover what a developer is working on, write the ones missing there, and record them with neptuno record so the developer can replay each test step by step in the dashboard; promote tests to the pre-deployment check. Use when someone describes a change and wants to see it work in the browser, asks to record, replay or re-run integration tests, or runs /record.
+description: Write, find and record the project's integration tests, the Playwright specs in tests/ at the project root that drive the apps through a browser, and record them with neptuno record so the developer can replay each test step by step in the dashboard's Project Integration Tests list; promote tests to the pre-deployment check. Use whenever someone asks for integration or end-to-end tests, even for one repo (they go in tests/, never in a repo), describes a change and wants to see it work in the browser, asks to record, replay or re-run integration tests, or runs /record.
 ---
 
-# Record the integration tests that show a change in {{.Name}}
+# Write and record the project integration tests in {{.Name}}
 
 The developer tells you what they're working on. You find the Playwright
 integration tests that exercise it, write the ones that are missing if
 they agree, and record them: `neptuno record` runs them and keeps every
-test's trace, passing or not, in a named folder. The dashboard's Traces
-list shows that folder at the top, and enter replays a test in
+test's trace, passing or not, in a named folder. The dashboard's Project
+Integration Tests list shows that folder, and enter replays a test in
 Playwright's Trace Viewer: each step with a screenshot, the page before
 and after, console and network. The developer watches them to check things
 look as expected.
@@ -30,7 +30,11 @@ before a deployment, by tagging them `@predeploy` (see below).
 - `tests/playwright.config.ts` and `tests/package.json` are already set up;
   keep `@playwright/test` at the version there.
 - Don't write these tests in a repo's own test suite (`test/system`,
-  `spec/`), and don't add them to any CI workflow.
+  `spec/`, `e2e/`), even when the change is in one repo, and don't add them
+  to any CI workflow. A request for "integration tests" or "end-to-end
+  tests" means these, in `tests/`. Write a repo's own system tests only
+  when the developer asks for that repo's suite by name (the
+  `neptuno-system-tests` skill covers those).
 
 ## 1. Understand the change
 
@@ -103,8 +107,8 @@ neptuno record saved-cards        # the same tests again, after the code changes
 
 ## 5. Report
 
-Tell the developer the recording's name, that it is at the top of the
-dashboard's Recordings list (enter on a test replays it, h shows its history),
+Tell the developer the recording's name, that it is in the
+dashboard's Project Integration Tests list (enter on a test replays it, h shows its history),
 and which tests it holds. If tests failed, say which, with the failure each
 one's trace shows, but don't change the code to make them pass unless they
 ask: the point is for them to see what the code does now.

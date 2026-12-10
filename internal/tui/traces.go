@@ -130,7 +130,7 @@ func (m *dashboard) setTraces(msg tracesMsg) {
 	m.clampCursor()
 }
 
-// showTraces says whether the dashboard has a Recordings list: when the
+// showTraces says whether the dashboard has a Project Integration Tests list: when the
 // project has the playwright service, which runs the recorded tests, or a
 // repo uses it, or there are recordings.
 func (m *dashboard) showTraces() bool {

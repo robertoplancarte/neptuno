@@ -62,7 +62,7 @@ type DashboardOptions struct {
 	// running, for the project panel. It runs off the UI goroutine.
 	HostWarnings func() []string
 	// Traces lists the traces in the recordings `neptuno record` keeps, for
-	// the Recordings list. It runs off the UI goroutine.
+	// the Project Integration Tests list. It runs off the UI goroutine.
 	Traces func() ([]orchestrate.Trace, error)
 	// Recordings lists the recordings themselves, for their folders'
 	// panels. It runs off the UI goroutine. Nil lists none.
@@ -845,7 +845,7 @@ func (m *dashboard) table() string {
 	}
 	if m.showTraces() {
 		items := m.traceItems()
-		b.WriteString("\n    " + headerStyle.Render("RECORDINGS") + "\n")
+		b.WriteString("\n    " + headerStyle.Render("PROJECT INTEGRATION TESTS") + "\n")
 		if len(items) == 0 {
 			b.WriteString("    " + labelStyle.Render(noTraces) + "\n")
 		}
