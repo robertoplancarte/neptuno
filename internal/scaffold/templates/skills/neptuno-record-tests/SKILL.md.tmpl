@@ -1,6 +1,6 @@
 ---
 name: neptuno-record-tests
-description: Write, find and record the project's integration tests, the Playwright specs in tests/ at the project root that drive the apps through a browser, and record them with neptuno record so the developer can replay each test step by step in the dashboard's Project Integration Tests list; promote tests to the pre-deployment check. Use whenever someone asks for integration or end-to-end tests, even for one repo (they go in tests/, never in a repo), describes a change and wants to see it work in the browser, asks to record, replay or re-run integration tests, or runs /record.
+description: Write, find and record the project's integration tests, the Playwright specs in tests/ at the project root that drive the apps through a browser, and record them with neptuno record so the developer can replay each test step by step in the dashboard's Project Integration Tests list; promote tests to the pre-deployment check. Use when someone asks for integration or end-to-end tests (first ask whether they go here at the project level or in a repo's own suite, unless they said), describes a change and wants to see it work in the browser, asks to record, replay or re-run integration tests, or runs /record.
 ---
 
 # Write and record the project integration tests in {{.Name}}
@@ -30,11 +30,13 @@ before a deployment, by tagging them `@predeploy` (see below).
 - `tests/playwright.config.ts` and `tests/package.json` are already set up;
   keep `@playwright/test` at the version there.
 - Don't write these tests in a repo's own test suite (`test/system`,
-  `spec/`, `e2e/`), even when the change is in one repo, and don't add them
-  to any CI workflow. A request for "integration tests" or "end-to-end
-  tests" means these, in `tests/`. Write a repo's own system tests only
-  when the developer asks for that repo's suite by name (the
-  `neptuno-system-tests` skill covers those).
+  `spec/`, `e2e/`), and don't add them to any CI workflow.
+- When the developer asks for an integration or end-to-end test without
+  saying where, ask first: a project-level test here in `tests/` (spans
+  the apps, runs only in development, replayable in the dashboard), or a
+  test in a repo's own suite (runs in its CI). Follow this skill only for
+  the first; for the second, hand the work to the repo's subagent (the
+  `neptuno-system-tests` skill covers browser tests there).
 
 ## 1. Understand the change
 

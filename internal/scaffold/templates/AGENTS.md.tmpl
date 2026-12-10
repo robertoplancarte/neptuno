@@ -71,21 +71,32 @@ services are reached by their compose names (`postgres`, `valkey`), not
 
 ## Project integration tests
 
-Integration tests, end-to-end tests, and any test that drives the apps
-through a browser the way a person uses them, go in `tests/` at the project
-root, not in a repo. This is the default whenever someone asks for
-integration or end-to-end tests, even for a change in a single repo: write
-them as Playwright specs in `tests/`, next to the tests of the same area
-(such as `tests/checkout/saved-cards.spec.ts`), and reach each app with
-`appURL("<repo>", "/path")` from `tests/support/apps.ts`. Don't put them in
-a repo's own suite (`test/system`, `spec/`, `e2e/`) and don't add them to a
-repo's CI. They are outside every repo so no repo's CI runs them: they are
-for development, and the few tagged `@predeploy` are a quick check before a
-deployment. Only write a repo's own system tests when the user asks for
-that repo's test suite by name.
+Integration and end-to-end tests can live in two places, and the developer
+chooses. When someone asks for an integration or end-to-end test and
+hasn't said where it goes, ask them before writing it, and don't pick for
+them:
 
-The `neptuno-record-tests` skill has the steps for writing them and
-running them. `/record <what you're working on>` finds the tests in
+- **Project level**, in `tests/` at the project root: Playwright specs that
+  drive the apps together through a browser, the way a person uses them,
+  and can span several repos. They are outside every repo, so no repo's CI
+  runs them: they are for development, the dashboard's Project Integration
+  Tests list records and replays them, and the few tagged `@predeploy` are
+  a quick check before a deployment. Write them next to the tests of the
+  same area (such as `tests/checkout/saved-cards.spec.ts`) and reach each
+  app with `appURL("<repo>", "/path")` from `tests/support/apps.ts`.
+- **Repo level**, in the repo's own suite (such as `test/system` or
+  `spec/`): tests of that one app, in its own language and framework, that
+  its CI runs and that ship with its code. Give the work to the repo's
+  subagent.
+
+Ask in one short question that says this difference, such as: "Should this
+be a project-level integration test in `tests/` (spans the apps, runs only
+in development, replayable in the dashboard), or a test in `<repo>`'s own
+suite (runs in its CI)?" If they already said, such as "a project test" or
+"in the shop's system tests", don't ask.
+
+The `neptuno-record-tests` skill has the steps for writing and running
+project-level tests, and `neptuno-system-tests` for a repo's browser tests. `/record <what you're working on>` finds the tests in
 `tests/` that cover it, offers to write the missing ones there, and runs
 `neptuno record <name> <file:line>...`, which keeps every test's trace in
 `tests/recordings/<name>` and its history by commit in `tests/history`.

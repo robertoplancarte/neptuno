@@ -384,10 +384,10 @@ browser, the way a person uses them (sign up in `shop`, check out through
 `api`), live in `tests/` at the project root, which `neptuno init` makes
 along with the `playwright` service. They belong to no repo, so no repo's
 CI runs them: they are for development, to watch a change work, and the
-few you promote are a quick sanity check before a deployment. The
-instructions Neptuno writes for coding agents say so too: when you ask
-Claude for integration or end-to-end tests, even for a change in one repo,
-it writes them here rather than in the repo's own suite.
+few you promote are a quick sanity check before a deployment. When you ask
+Claude for an integration or end-to-end test without saying where, the
+instructions Neptuno writes for coding agents have it ask you first:
+project level here in `tests/`, or the repo's own suite, which its CI runs.
 
 `tests/` starts with a `package.json` that pins `@playwright/test` to the
 `playwright` service's version, a `playwright.config.ts`, and
