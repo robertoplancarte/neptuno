@@ -65,7 +65,7 @@ func newRecordingsDashboard(t *testing.T, served bool) (*dashboard, *[]string, *
 	return newPlaywrightDashboard(t, "running", served)
 }
 
-// recordingRows are the Recordings list's rows, folders by name and their
+// recordingRows are the Project Integration Tests list's rows, folders by name and their
 // traces indented.
 func recordingRows(m *dashboard) []string {
 	var rows []string
@@ -84,7 +84,7 @@ func TestDashboardHasNoRecordingsWithoutPlaywright(t *testing.T) {
 	m.opts.Traces = func() ([]orchestrate.Trace, error) { return nil, nil }
 	m.width, m.height = 140, 40
 	m.Update(m.loadTraces()())
-	if view := m.View(); strings.Contains(view, "Recordings") {
+	if view := m.View(); strings.Contains(view, "Project Integration Tests") {
 		t.Errorf("a project without Playwright shows recordings:\n%s", view)
 	}
 	if m.total() != len(m.rows) || m.sections() != 3 {
@@ -99,7 +99,7 @@ func TestDashboardListsRecordings(t *testing.T) {
 		t.Fatalf("rows = %q, want %q", rows, want)
 	}
 	view := ansi.Strip(m.View())
-	if !strings.Contains(view, "Recordings 3") || strings.Contains(view, "LoginTest") || strings.Contains(view, "Traces") {
+	if !strings.Contains(view, "Project Integration Tests 3") || strings.Contains(view, "LoginTest") || strings.Contains(view, "Traces") {
 		t.Errorf("the list isn't just the recordings:\n%s", view)
 	}
 
@@ -154,7 +154,7 @@ func TestCompactDashboardListsRecordings(t *testing.T) {
 	m.width, m.height = 60, 10
 	key(m, "tab", "tab", "down")
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"RECORDINGS", "▾ checkout/", "> ", "cart.spec.ts › adds", "enter open in Trace Viewer"} {
+	for _, want := range []string{"PROJECT INTEGRATION TESTS", "▾ checkout/", "> ", "cart.spec.ts › adds", "enter open in Trace Viewer"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact view missing %q:\n%s", want, view)
 		}
@@ -192,7 +192,7 @@ func TestDashboardEmptyRecordings(t *testing.T) {
 	m, _, _ := newRecordingsDashboard(t, true)
 	m.Update(tracesMsg{served: true})
 	view := m.View()
-	for _, want := range []string{"Recordings 0", noTraces} {
+	for _, want := range []string{"Project Integration Tests 0", noTraces} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
@@ -200,7 +200,7 @@ func TestDashboardEmptyRecordings(t *testing.T) {
 	// With nothing in it, tab skips the list.
 	key(m, "tab", "tab")
 	if _, ok := m.currentTrace(); ok || m.focusSection() != sectionRepos {
-		t.Errorf("tab stopped on the empty Recordings list: cursor %d", m.cursor)
+		t.Errorf("tab stopped on the empty Project Integration Tests list: cursor %d", m.cursor)
 	}
 }
 

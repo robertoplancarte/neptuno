@@ -377,14 +377,17 @@ none. Open them at
 `http://playwright.localhost/trace/` by dropping a `.zip` on it, or run
 `npx playwright show-trace <file>`.
 
-#### Integration tests
+#### Project integration tests
 
 Playwright tests that drive the project's apps together, through a real
 browser, the way a person uses them (sign up in `shop`, check out through
 `api`), live in `tests/` at the project root, which `neptuno init` makes
 along with the `playwright` service. They belong to no repo, so no repo's
 CI runs them: they are for development, to watch a change work, and the
-few you promote are a quick sanity check before a deployment.
+few you promote are a quick sanity check before a deployment. When you ask
+Claude for an integration or end-to-end test without saying where, the
+instructions Neptuno writes for coding agents have it ask you first:
+project level here in `tests/`, or the repo's own suite, which its CI runs.
 
 `tests/` starts with a `package.json` that pins `@playwright/test` to the
 `playwright` service's version, a `playwright.config.ts`, and
@@ -454,7 +457,7 @@ neptuno record saved-cards        # the same tests again
 `tests/recordings/<recording>/`. Recording other tests replaces the
 recording's. Its `recording.json` keeps `--about` and the tests, and is the
 one file there git doesn't ignore, so a team can share a recording's tests
-and each record it. The dashboard's [Recordings list](#recordings-list) shows them.
+and each record it. The dashboard's [Project Integration Tests list](#project-integration-tests-list) shows them.
 
 #### History
 
@@ -723,7 +726,7 @@ to a plain list.
 | Key | Does |
 | --- | --- |
 | `↑` `↓` / `j` `k` | move |
-| `←` `→` / `h` `l` / `tab` | jump between the repos, services, volumes and recordings lists |
+| `←` `→` / `h` `l` / `tab` | jump between the repos, services, volumes and project integration tests lists |
 | `[` `]` | switch the right panel's tab |
 | `PgUp` `PgDn` / `ctrl+u` `ctrl+d` | scroll the right panel |
 | `space` | select rows; `a` selects all |
@@ -809,12 +812,14 @@ From the shell, `neptuno volumes` prints the list and
 `neptuno volumes reset <volume>...` does the same clear, asking first unless
 you pass `--yes`.
 
-### Recordings list
+### Project Integration Tests list
 
-When the project has the `playwright` service, a **Recordings** list
-appears under the volumes, with a folder per [recording](#recordings), by
-name, each listing its tests in the order they ran: the test's name,
-whether it failed or passed, and how long ago it ran. Until you make one,
+When the project has the `playwright` service, a **Project Integration
+Tests** list appears under the volumes. It is for the project's
+[integration tests](#project-integration-tests) in `tests/`, which span
+every repo, with a folder per [recording](#recordings), by name, each
+listing its tests in the order they ran: the test's name, whether it failed
+or passed, and how long ago it ran. Until you make one,
 it says to ask Claude to `/record` what you're working on. Repos' own
 failed system tests' traces don't show here: open those from
 `http://playwright.localhost/trace/` (see [Traces](#traces)).
@@ -1004,7 +1009,7 @@ folder how the project works, in formats more than one tool reads:
 | `.claude/settings.json` | Claude Code | the permission rules above |
 | `.claude/agents/<repo>.md` | Claude Code | each repo's subagent |
 | `.claude/commands/<repo>-<cmd>.md` | Claude Code | a wrapper per command a repo ships, run by its subagent |
-| `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](#recordings) the integration tests that show it |
+| `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](#recordings) the project integration tests in `tests/` that show it |
 | `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo`, `neptuno-record-tests` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
 
 They are yours to edit: add your team's conventions to `AGENTS.md` and your

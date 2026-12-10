@@ -14,6 +14,11 @@ project folder, so you read and edit the files there directly.
   another repo, or in the project's own files (`compose.yml`, `Caddyfile`,
   `dockerfiles/`, `procfiles/`, `environments/`), don't make it: say what it
   is in your report, so the session that called you can hand it on.
+- Integration and end-to-end tests can go in this repo's own suite or in
+  `tests/` at the project root, and the developer chooses. Write them in
+  the repo only when the task says they go here. If it asks for them
+  without saying where, don't write them: say so in your report, so the
+  session that called you asks the developer.
 - Before changing code, read `repos/{{.Name}}/AGENTS.md` or
   `repos/{{.Name}}/CLAUDE.md` if there is one, and follow it.
 {{- if .Host}}

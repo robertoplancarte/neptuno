@@ -69,6 +69,40 @@ its commands in `repos/<repo>` with its env. Inside a container, other
 services are reached by their compose names (`postgres`, `valkey`), not
 `localhost`.
 
+## Project integration tests
+
+Integration and end-to-end tests can live in two places, and the developer
+chooses. When someone asks for an integration or end-to-end test and
+hasn't said where it goes, ask them before writing it, and don't pick for
+them:
+
+- **Project level**, in `tests/` at the project root: Playwright specs that
+  drive the apps together through a browser, the way a person uses them,
+  and can span several repos. They are outside every repo, so no repo's CI
+  runs them: they are for development, the dashboard's Project Integration
+  Tests list records and replays them, and the few tagged `@predeploy` are
+  a quick check before a deployment. Write them next to the tests of the
+  same area (such as `tests/checkout/saved-cards.spec.ts`) and reach each
+  app with `appURL("<repo>", "/path")` from `tests/support/apps.ts`.
+- **Repo level**, in the repo's own suite (such as `test/system` or
+  `spec/`): tests of that one app, in its own language and framework, that
+  its CI runs and that ship with its code. Give the work to the repo's
+  subagent.
+
+Ask in one short question that says this difference, such as: "Should this
+be a project-level integration test in `tests/` (spans the apps, runs only
+in development, replayable in the dashboard), or a test in `<repo>`'s own
+suite (runs in its CI)?" If they already said, such as "a project test" or
+"in the shop's system tests", don't ask.
+
+The `neptuno-record-tests` skill has the steps for writing and running
+project-level tests, and `neptuno-system-tests` for a repo's browser tests. `/record <what you're working on>` finds the tests in
+`tests/` that cover it, offers to write the missing ones there, and runs
+`neptuno record <name> <file:line>...`, which keeps every test's trace in
+`tests/recordings/<name>` and its history by commit in `tests/history`.
+The dashboard's Project Integration Tests list shows each recording as a
+folder, and replays its tests in the Trace Viewer.
+
 {{if .Has "s3"}}## Object storage (S3)
 
 SeaweedFS is at `http://s3.localhost` (`S3_ENDPOINT`, and `AWS_ENDPOINT` in
@@ -157,20 +191,10 @@ host. Outside sites then reach the app too; list the ones tests need in
 passing one's. The `neptuno-system-tests` skill has the details, RSpec and
 other stacks.
 
-`tests/` at the project root holds the Playwright integration tests that
-drive the apps together through a browser. They are outside every repo so
-no repo's CI runs them: they are for development, and the few tagged
-`@predeploy` are a quick check before a deployment. When a developer wants
-to see what they're working on in the browser, `/record` (the
-`neptuno-record-tests` skill) finds the tests there that cover it, offers to
-write missing ones there, and runs `neptuno record <name> <file:line>...`,
-which keeps every test's trace in `tests/recordings/<name>` and its history
-by commit in `tests/history`. The dashboard's Recordings list shows each
-recording as a folder, and replays its tests in the Trace Viewer.
-
 ## Skills
 
 `.claude/skills/` holds step-by-step guides for common jobs here: adding a
 repo, debugging a service that won't come up, handing a task to a repo's
-subagent, setting up or debugging browser tests, and recording the
-tests that show a change. Each `SKILL.md` starts with a description of when to use it.
+subagent, setting up or debugging a repo's own browser tests, and
+writing and recording the project integration tests that show a change.
+Each `SKILL.md` starts with a description of when to use it.
