@@ -286,7 +286,7 @@ func TestRailsOptions(t *testing.T) {
 		t.Errorf("default services = %s", got)
 	}
 	proc, _ := s.Render("Procfile", data)
-	if !strings.Contains(string(proc), "\ncss: bin/rails tailwindcss:watch\n") {
+	if !strings.Contains(string(proc), "\nconsole: bin/rails console\nshell: bash\n") || !strings.Contains(string(proc), "\ncss: bin/rails tailwindcss:watch\n") {
 		t.Errorf("Procfile:\n%s", proc)
 	}
 

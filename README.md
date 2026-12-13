@@ -263,7 +263,9 @@ and an `http://<repo>.localhost` site to the `Caddyfile`. With a git URL the
 repo is cloned into `repos/<repo>` as a submodule. Without one, a new git repo
 is created from the stack: `node`, `go` and `python` copy in a small runnable
 app, and `rails` runs `rails new` inside the new container, so you don't need
-Ruby installed. Existing files are never overwritten, so `add` can be rerun.
+Ruby installed. The `rails` Procfile runs the server (`web`), a Rails console
+(`console`) and a bash shell in the container (`shell`), each in its own pane.
+Existing files are never overwritten, so `add` can be rerun.
 
 Stacks are folders with a `stack.yml` (description, port, shared services,
 optional `generate` command, extra `volumes`, optional `extends`), a `Dockerfile`, an optional
