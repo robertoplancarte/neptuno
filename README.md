@@ -4,22 +4,99 @@
 
 # Neptuno
 
-Neptuno is an "environment as code" framework: one CLI and TUI that runs a
-multi-repo development environment by driving tools you already use, docker
-compose (or Podman) for containers and tmux or Rex for terminals, and runs each repo's
-processes itself. It aims
-to be opinionated enough to get you going fast, and customizable enough to run
-just the way you work.
+Neptuno runs your whole multi-repo development environment (every app, its
+database, mail, storage and browsers) with one command and one terminal
+dashboard. Unlike Tilt, Skaffold or Garden, it needs no Kubernetes: it drives
+the tools you already have, docker compose (or Podman) and tmux (or Rex), and
+everything it writes is a plain file you can read and edit.
 
-> Status: early. `init`, `add`, `up`, `down`, `exec`, `claude`, `mcp`, `env use/show`, `secrets` and the dashboard work; `sync` and `doctor` are on the way.
+- **One command.** `neptuno up` starts the containers, then runs each repo's
+  Procfile processes in tmux panes that are real terminals, so Ctrl-C,
+  debuggers and REPLs work.
+- **Shared services included.** PostgreSQL 18, Valkey 8, S3-compatible
+  storage, a mail catcher, webhooks and Playwright browsers, behind a Caddy
+  proxy at `http://<repo>.localhost`.
+- **New apps in one line.** Stacks for Rails, Node, Go and Python clone a
+  repo or generate a new app inside its container, so you don't need Ruby
+  or Node installed.
+- **Built for coding agents.** Claude Code runs below the dashboard with a
+  subagent per repo, `neptuno exec` to run each repo's tools, and the MCP
+  servers your repos serve already wired up.
+- **Plain files.** `compose.yml`, `Caddyfile`, Dockerfiles, Procfiles and env
+  files live in the project, are yours to edit, and are never overwritten.
 
-## Install
+![The Neptuno dashboard: repos, services and volumes on the left, details of the selected repo on the right](.github/assets/dashboard.png)
 
 ```sh
-go install github.com/robertoplancarte/neptuno/cmd/neptuno@latest
+neptuno init acme && cd acme              # proxy, postgres, valkey, s3, mail…
+neptuno add api git@github.com:acme/api.git --stack rails
+neptuno up api                            # → http://api.localhost
 ```
 
-## Quick start
+> **Status: early.** Every command in `neptuno --help` works; `sync` and
+> `doctor` are planned.
+
+---
+
+## Getting started
+
+You need [Go](https://go.dev/dl/) 1.24 or newer, Docker or
+[Podman](#podman), and tmux 3.2 or newer (or [Rex](#tmux-or-rex)). On a Mac:
+
+```sh
+brew install go tmux
+# and Docker Desktop, or Podman (see the Podman section)
+```
+
+1. Install Neptuno:
+
+   ```sh
+   go install github.com/robertoplancarte/neptuno/cmd/neptuno@latest
+   ```
+
+   If your shell can't find `neptuno` after this, add Go's bin folder to
+   your `PATH`: `export PATH="$PATH:$(go env GOPATH)/bin"`.
+
+2. Create a project. Keep the checked shared services for now (the Node
+   stack below uses PostgreSQL, Valkey and S3):
+
+   ```sh
+   neptuno init acme
+   cd acme
+   ```
+
+3. Add a repo. This one is a new Node app; pass a git URL to clone an
+   existing repo instead:
+
+   ```sh
+   neptuno add web --stack node
+   ```
+
+4. Start it:
+
+   ```sh
+   neptuno up web
+   ```
+
+   Neptuno builds the image, starts the container and its services, and
+   attaches you to the project's tmux session. Open `http://web.localhost`.
+
+5. Run `neptuno` with no arguments in the project to open the dashboard.
+
+## Contents
+
+- [Creating a project](#creating-a-project)
+- [Adding repos](#adding-repos)
+- [Starting services](#starting-services)
+- [Dashboard](#dashboard)
+- [Claude Code](#claude-code)
+- [MCP servers your repos serve](#mcp-servers-your-repos-serve)
+- [Environments](#environments)
+- [Development](#development)
+
+---
+
+## Creating a project
 
 ```sh
 neptuno init acme
