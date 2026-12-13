@@ -33,8 +33,8 @@ neptuno add api git@github.com:acme/api.git --stack rails
 neptuno up api                            # → http://api.localhost
 ```
 
-> **Status: early.** Every command in `neptuno --help` works; `sync` and
-> `doctor` are planned.
+> **Status: early.** Every command in `neptuno --help` works; `sync` is
+> planned.
 
 ---
 
@@ -56,6 +56,18 @@ brew install go tmux
 
    If your shell can't find `neptuno` after this, add Go's bin folder to
    your `PATH`: `export PATH="$PATH:$(go env GOPATH)/bin"`.
+
+   The first time you run `neptuno`, `neptuno init`, `add` or `up` in a
+   terminal, it shows a menu of the tools it uses (git, Docker or Podman,
+   tmux or Rex, Claude Code, difi, lazygit and delta) with the missing ones
+   checked, and installs the ones you leave checked with Homebrew. The same
+   menu turns lazygit settings on or off: word diffs, hiding
+   whitespace-only changes, line counts per file, how far branches are
+   ahead of their base, and more. It writes them to lazygit's own config
+   file and keeps the rest of it. Press `q` to skip it; run `neptuno doctor`
+   to see it again. Set `NEPTUNO_SKIP_DOCTOR=1` to never show it on its own
+   (it doesn't in CI). Outside a terminal, `neptuno doctor` prints what is
+   installed and which settings are on.
 
 2. Create a project. Keep the checked shared services for now (the Node
    stack below uses PostgreSQL, Valkey and S3):

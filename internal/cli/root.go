@@ -22,6 +22,9 @@ func NewRootCommand() *cobra.Command {
 		Version:      Version,
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+			firstRunDoctor(cmd)
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDashboard(cmd)
 		},
@@ -49,6 +52,7 @@ func NewRootCommand() *cobra.Command {
 		newContainerExecCommand(),
 		newPaneDiedCommand(),
 		newProcRunCommand(),
+		newDoctorCommand(),
 	)
 	return root
 }
