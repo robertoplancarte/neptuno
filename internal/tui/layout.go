@@ -171,6 +171,7 @@ func (m *dashboard) layoutView() string {
 	width, height := m.width, m.height
 	leftW, rightW := panelWidths(width)
 	bodyH := height - 1
+	m.hits = mouseMap{leftW: leftW, rightW: rightW, bodyH: bodyH, shown: map[int]*[]int{}}
 
 	var repos, svcs []int
 	for i, r := range m.rows {
@@ -203,6 +204,7 @@ func (m *dashboard) layoutView() string {
 		}
 	}
 	heights[grow] = rest - used
+	m.hits.boxes = append([]int{projectH}, heights...)
 
 	boxes := []string{
 		box("Project", projectLines, leftW, projectH, focus == sectionProject),
@@ -222,6 +224,7 @@ func (m *dashboard) layoutView() string {
 	} else if _, ok := m.currentTraceFolder(); ok {
 		title = m.traceTitle()
 	}
+	m.hits.tabs = m.tabHits(title, leftW)
 	right := box(title, m.rightLines(bodyH-2, rightW-2), rightW, bodyH, false)
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n" + m.keyBar(width)
 }
@@ -296,8 +299,10 @@ func (m *dashboard) listLines(idx []int, height, width int) []string {
 		}
 	}
 	var lines []string
+	shown := m.shownRows(m.section(idx[0]))
 	for j := start; j < len(idx) && len(lines) < height; j++ {
 		r := m.rows[idx[j]]
+		*shown = append(*shown, idx[j])
 		c := append([]string(nil), cells[j]...)
 		mark := " "
 		if m.selected[r.Name] {
@@ -334,7 +339,9 @@ func (m *dashboard) volumeLines(height, width int) []string {
 		start = j - height + 1
 	}
 	var lines []string
+	shown := m.shownRows(sectionVolumes)
 	for j := start; j < len(cells) && len(lines) < height; j++ {
+		*shown = append(*shown, len(m.rows)+j)
 		plain := "  " + formatRow(cells[j], widths)
 		if m.cursorAt(len(m.rows) + j) {
 			plain = ansi.Truncate(plain, width, "…")
@@ -484,7 +491,7 @@ func (m *dashboard) keyBar(width int) string {
 			keys[0] = [2]string{"enter", "talk to Claude"}
 		}
 		if m.claudeHasKeys() {
-			keys = [][2]string{{claudeRelease, "back to the dashboard"}, {"other keys", "go to Claude Code"}}
+			keys = [][2]string{{claudeRelease + " or click outside", "back to the dashboard"}, {"other keys", "go to Claude Code"}}
 		}
 		if m.confirm == projectAction {
 			keys = [][2]string{{"y", "stop everything"}, {"any other key", "cancels"}}

@@ -179,6 +179,8 @@ type dashboard struct {
 	spinning bool
 	// search is the vim-style search in a left-hand list, or nil.
 	search *listSearch
+	// hits is where the last frame drew what, for mouse clicks.
+	hits mouseMap
 }
 
 // envChooser picks the configuration a repo runs with.
@@ -217,7 +219,7 @@ func newDashboard(opts DashboardOptions) *dashboard {
 
 // RunDashboard shows the interactive dashboard until the user quits.
 func RunDashboard(opts DashboardOptions) error {
-	_, err := tea.NewProgram(newDashboard(opts), tea.WithAltScreen()).Run()
+	_, err := tea.NewProgram(newDashboard(opts), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	return err
 }
 
@@ -357,6 +359,8 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case claudeOutputMsg, claudeExitMsg:
 		return m, m.updateClaude(msg)
+	case tea.MouseMsg:
+		return m, m.mouse(msg)
 	case tea.KeyMsg:
 		if m.claudeHasKeys() {
 			return m, m.claudeKeyMsg(msg)
@@ -371,24 +375,30 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			model, cmd = m.key(msg.String())
 		}
-		// A search belongs to its list: moving to another one drops it.
-		if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
-			m.search = nil
-		}
-		// The Claude tab belongs to the Project box.
-		if m.tab == tabClaude && !m.onProject {
-			m.tab = tabInfo
-		}
-		if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
-			m.scroll = 0
-			if m.cursor < m.total() && !m.offList() {
-				m.lastIn[m.section(m.cursor)] = m.cursor
-			}
-			cmd = tea.Batch(cmd, m.fetchPanel())
-		}
-		return model, cmd
+		return model, m.moved(cursor, tab, onAdd, onProject, cmd)
 	}
 	return m, nil
+}
+
+// moved tidies up after a key or click that may have moved the cursor or
+// the tab from cursor, tab, onAdd and onProject, and loads the new panel.
+func (m *dashboard) moved(cursor, tab int, onAdd, onProject bool, cmd tea.Cmd) tea.Cmd {
+	// A search belongs to its list: moving to another one drops it.
+	if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
+		m.search = nil
+	}
+	// The Claude tab belongs to the Project box.
+	if m.tab == tabClaude && !m.onProject {
+		m.tab = tabInfo
+	}
+	if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
+		m.scroll = 0
+		if m.cursor < m.total() && !m.offList() {
+			m.lastIn[m.section(m.cursor)] = m.cursor
+		}
+		cmd = tea.Batch(cmd, m.fetchPanel())
+	}
+	return cmd
 }
 
 // clampCursor keeps the cursor on a row after the lists change.

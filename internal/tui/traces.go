@@ -489,7 +489,9 @@ func (m *dashboard) traceLines(height, width int) []string {
 		start = j - height + 1
 	}
 	var lines []string
+	shown := m.shownRows(sectionTraces)
 	for j := start; j < len(rows) && len(lines) < height; j++ {
+		*shown = append(*shown, len(m.rows)+len(m.volumes)+j)
 		if m.cursorAt(len(m.rows) + len(m.volumes) + j) {
 			plain := ansi.Truncate("  "+ansi.Strip(rows[j]), width, "…")
 			lines = append(lines, selectedRow.Render(plain+strings.Repeat(" ", max(0, width-lipgloss.Width(plain)))))

@@ -18,8 +18,9 @@ import (
 
 // The Project box's Claude tab runs Claude Code in the dashboard itself: in
 // a pseudo-terminal whose screen a terminal emulator keeps, and the right
-// panel draws. enter hands it the keyboard and ctrl+] takes it back; Claude
-// keeps running while the dashboard has the keys, and until it quits.
+// panel draws. enter, or a click in the panel, hands it the keyboard, and
+// ctrl+], or a click anywhere else, takes it back; Claude keeps running while
+// the dashboard has the keys, and until it quits.
 
 // claudeRelease is the key that gives the keyboard back to the dashboard
 // while Claude has it, as telnet's escape. Claude Code doesn't use it.
@@ -418,9 +419,9 @@ func (m *dashboard) claudePanel(width, height int) string {
 		folder = "the project folder"
 	}
 	return strings.Join(append(lines,
-		"Press "+keyStyle.Render("enter")+" to run Claude Code here, in "+folder+".",
+		"Press "+keyStyle.Render("enter")+", or click here, to run Claude Code here, in "+folder+".",
 		"",
-		"It gets the keyboard; "+keyStyle.Render(claudeRelease)+" gives it back to the dashboard,",
+		"It gets the keyboard; "+keyStyle.Render(claudeRelease)+" or a click outside it gives it back to the dashboard,",
 		"and Claude keeps running in this tab until you quit it or the dashboard.",
 		"",
 		labelStyle.Render("c from anywhere in the dashboard comes back here."),

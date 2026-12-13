@@ -798,6 +798,13 @@ dashboard, and `c` from anywhere, or `enter` on the tab, returns to it. When
 it quits, `enter` starts a new one. Without `claude` installed, the dashboard
 opens on the repos instead.
 
+The mouse works too. A click on a row, a box or a tab goes there, and the
+wheel moves through a list or scrolls the right panel. A click anywhere
+outside Claude gives the keyboard back to the dashboard, as `ctrl+]` does,
+and goes to what you clicked; a click in Claude's panel hands it the keyboard
+again, or starts it. While the dashboard has the mouse, hold `shift` (`option`
+in macOS Terminal and iTerm2) to select text with it.
+
 ### Adding a repo
 
 `n` opens a form in the right panel that does what `neptuno add` does: type
