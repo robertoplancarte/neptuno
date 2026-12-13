@@ -133,7 +133,7 @@ func (m *dashboard) volumeKey(v orchestrate.Volume, key string) (tea.Cmd, bool) 
 		// Look inside it again too.
 		m.panel = panelMsg{}
 		return tea.Batch(m.refresh(), m.fetchPanel()), true
-	case "u", "s", "r", "e", "c", "m", " ", "x":
+	case "u", "s", "r", "e", "m", " ", "x":
 		m.message = "that key works on repos and services; enter clears a volume"
 		return nil, true
 	}

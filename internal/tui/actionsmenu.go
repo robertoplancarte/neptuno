@@ -116,7 +116,7 @@ func (m *dashboard) availableActions() []menuAction {
 		all = "Unselect all"
 	}
 	add("a", all, "")
-	add("c", "Open Claude Code below the dashboard", "")
+	add("c", "Talk to Claude Code, in the Project box's Claude tab", "")
 	add("n", "Add a repo", "")
 	add("f", "Refresh", "")
 	return list

@@ -130,11 +130,11 @@ func TestRexStart(t *testing.T) {
 	}
 }
 
-func TestRexDashboardAndClaude(t *testing.T) {
+func TestRexDashboard(t *testing.T) {
 	t.Setenv("REX_BLOCK", "")
 	t.Setenv("REX_SESSION", "")
 	o, f := rexSetup(t)
-	f.nos = map[string]bool{"rex window inspect -s neptuno-acme neptuno": true, "rex block inspect -s neptuno-acme claude": true}
+	f.nos = map[string]bool{"rex window inspect -s neptuno-acme neptuno": true}
 	var log strings.Builder
 	o.Log = &log
 	if err := o.OpenDashboard(); err != nil {
@@ -143,7 +143,6 @@ func TestRexDashboardAndClaude(t *testing.T) {
 	root := o.Project.Root
 	want := []string{
 		"rex window new neptuno -s neptuno-acme -c " + root + " --focus=false -- sh -c /bin/neptuno dashboard",
-		"rex split -s neptuno-acme -w neptuno --split below --ratio 50 --focus=false --label claude -c " + root + " -- sh -c " + claudeCommand(nil),
 		"rex window focus -s neptuno-acme neptuno",
 	}
 	if !reflect.DeepEqual(f.cmds, want) {
@@ -278,7 +277,7 @@ func TestRunProc(t *testing.T) {
 func TestRexTakeOverTerminal(t *testing.T) {
 	o, f := rexSetup(t)
 	t.Setenv("REX_BLOCK", "block:1")
-	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s icy-spire neptuno": true, "rex block inspect -s icy-spire claude": true}
+	f.nos = map[string]bool{"rex session inspect neptuno-acme": true, "rex window inspect -s icy-spire neptuno": true}
 	f.rexSession = `{"session_id":"session:9","label":"icy-spire"}`
 	f.rexWindow = "first"
 	here, err := o.TakeOverTerminal()
@@ -287,7 +286,6 @@ func TestRexTakeOverTerminal(t *testing.T) {
 	}
 	want := []string{
 		"rex window rename -s icy-spire window:7 neptuno",
-		"rex split -s icy-spire -w neptuno --split below --ratio 50 --focus=false --label claude -c " + o.Project.Root + " -- sh -c " + claudeCommand(nil),
 	}
 	if !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))

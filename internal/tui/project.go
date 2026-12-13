@@ -119,6 +119,9 @@ func (m *dashboard) projectKey(key string) (tea.Cmd, bool) {
 		if m.tab == tabActions {
 			return nil, false
 		}
+		if m.tab == tabClaude {
+			return m.startClaude(m.claudeSize()), true
+		}
 		m.tab = tabActions
 		m.actionsFocus, m.actionCursor = true, 0
 		return nil, true
@@ -165,7 +168,7 @@ func (m *dashboard) projectActions() []menuAction {
 		note = "the repos declare no MCP servers"
 	}
 	add("m", "Write .mcp.json for Claude Code (neptuno mcp sync)", note)
-	add("c", "Open Claude Code below the dashboard", "")
+	add("c", "Talk to Claude Code, in the Project box's Claude tab", "")
 	add("n", "Add a repo", "")
 	add("f", "Refresh and check the MCP servers again", "")
 	return list

@@ -8,7 +8,7 @@ import (
 )
 
 // Multiplexer is the terminal multiplexer that holds the project's
-// session: its first window runs the dashboard with Claude Code below it,
+// session: its first window runs the dashboard, with Claude Code in it,
 // and each repo gets a window with its processes, which the multiplexer's
 // Supervisor runs. tmux is the default; Rex is the other.
 type Multiplexer interface {
@@ -27,12 +27,6 @@ type Multiplexer interface {
 	// DashboardWindow that runs command, or adds that window, as the first
 	// one if the multiplexer can, to the session that exists.
 	NewDashboardWindow(command string) error
-	// SplitClaude adds a pane running command below the dashboard, taking
-	// percent of the window, without moving focus to it.
-	SplitClaude(command string, percent int) error
-	// ClaudePane names the Claude Code pane of the dashboard window, or is
-	// "" when it has none.
-	ClaudePane() string
 	// Select focuses the window, and the pane in it when pane is not "".
 	Select(window, pane string) error
 	// KillWindow closes a window and what runs in it.
@@ -133,26 +127,6 @@ func (t tmuxMux) NewDashboardWindow(command string) error {
 		return t.run("new-session", "-d", "-s", t.o.SessionName(), "-n", DashboardWindow, "-c", root, command)
 	}
 	return t.run("new-window", "-d", "-b", "-t", t.session()+":^", "-n", DashboardWindow, "-c", root, command)
-}
-
-func (t tmuxMux) SplitClaude(command string, percent int) error {
-	return t.run("split-window", "-v", "-d", "-l", fmt.Sprintf("%d%%", percent),
-		"-t", t.o.target(DashboardWindow), "-c", t.o.Project.Root, command)
-}
-
-func (t tmuxMux) ClaudePane() string {
-	out, err := t.o.Runner.Output(t.o.Project.Root, "tmux", "list-panes", "-t", t.o.target(DashboardWindow),
-		"-F", "#{pane_id}"+paneSep+"#{pane_start_command}")
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(out, "\n") {
-		id, command, _ := strings.Cut(line, paneSep)
-		if strings.Contains(command, strings.TrimSpace(claudeMark)) {
-			return id
-		}
-	}
-	return ""
 }
 
 func (t tmuxMux) Select(window, pane string) error {

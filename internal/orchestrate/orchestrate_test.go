@@ -62,9 +62,6 @@ func (f *fakeRunner) Run(dir, name string, args ...string) error {
 		target := args[len(args)-1]
 		delete(f.windows, target[strings.LastIndex(target, ":")+1:])
 	}
-	if name == "tmux" && args[0] == "split-window" {
-		f.panes += "%9" + paneSep + args[len(args)-1] + "\n"
-	}
 	if name == "tmux" && (args[0] == "new-session" || args[0] == "new-window") {
 		f.sessions = true
 		for i, a := range args {
@@ -245,7 +242,6 @@ func TestUp(t *testing.T) {
 	want := []string{
 		"docker compose up --detach postgres api valkey web",
 		"tmux new-session -d -s neptuno-acme -n neptuno -c ROOT /bin/neptuno dashboard",
-		claudeSplit("ROOT"),
 		"attach: tmux attach-session -t =neptuno-acme",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -314,7 +310,6 @@ func TestUpSkipsRunningWindowsAndSwitchesInsideTmux(t *testing.T) {
 	want := []string{
 		"docker compose up --detach postgres api",
 		"tmux new-window -d -b -t =neptuno-acme:^ -n neptuno -c " + o.Project.Root + " /bin/neptuno dashboard",
-		claudeSplit(o.Project.Root),
 		"tmux switch-client -t =neptuno-acme",
 	}
 	if !reflect.DeepEqual(f.cmds, want) {
@@ -507,7 +502,6 @@ func TestOpenDashboardCreatesSessionAndAttaches(t *testing.T) {
 	}
 	want := []string{
 		"tmux new-session -d -s neptuno-acme -n neptuno -c " + o.Project.Root + " /bin/neptuno dashboard",
-		claudeSplit(o.Project.Root),
 		"tmux select-window -t =neptuno-acme:neptuno",
 		"attach: tmux attach-session -t =neptuno-acme",
 	}
@@ -543,7 +537,6 @@ func TestOpenDashboardReopensClosedDashboardInsideTmux(t *testing.T) {
 	}
 	want := []string{
 		"tmux new-window -d -b -t =neptuno-acme:^ -n neptuno -c " + o.Project.Root + " /bin/neptuno dashboard",
-		claudeSplit(o.Project.Root),
 		"tmux select-window -t =neptuno-acme:neptuno",
 		"tmux switch-client -t =neptuno-acme",
 	}
@@ -552,13 +545,7 @@ func TestOpenDashboardReopensClosedDashboardInsideTmux(t *testing.T) {
 	}
 }
 
-// claudeSplit is the command that opens Claude Code below the dashboard.
-func claudeSplit(root string) string {
-	return "tmux split-window -v -d -l 50% -t =neptuno-acme:neptuno -c " + root +
-		" " + claudeCommand(nil)
-}
-
-func TestOpenDashboardWithoutClaudeSkipsTheSplit(t *testing.T) {
+func TestOpenDashboardWithoutClaude(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f := setup(t)
 	f.missing = map[string]bool{"claude": true}
