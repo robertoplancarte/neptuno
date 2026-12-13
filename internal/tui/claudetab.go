@@ -23,8 +23,12 @@ import (
 // the dashboard has the keys, and until it quits.
 
 // claudeRelease is the key that gives the keyboard back to the dashboard
-// while Claude has it, as telnet's escape. Claude Code doesn't use it.
+// while Claude has it, as telnet's escape. Claude Code doesn't use it. esc
+// does the same, so Claude never sees esc.
 const claudeRelease = "ctrl+]"
+
+// claudeReleaseKeys names the keys that give the keyboard back, for help text.
+const claudeReleaseKeys = "esc or " + claudeRelease
 
 // claudeCommand is what the Claude tab runs. Tests replace it.
 var claudeCommand = defaultClaudeCommand
@@ -360,10 +364,10 @@ func (m *dashboard) claudeSize() (cols, rows int) {
 	return rightW - 2, m.height - 3
 }
 
-// claudeKeyMsg sends a key to Claude while it has the keyboard; ctrl+]
-// takes the keyboard back.
+// claudeKeyMsg sends a key to Claude while it has the keyboard; esc or
+// ctrl+] takes the keyboard back.
 func (m *dashboard) claudeKeyMsg(k tea.KeyMsg) tea.Cmd {
-	if k.String() == claudeRelease {
+	if s := k.String(); s == claudeRelease || s == "esc" {
 		m.claudeFocus = false
 		return nil
 	}
@@ -421,7 +425,7 @@ func (m *dashboard) claudePanel(width, height int) string {
 	return strings.Join(append(lines,
 		"Press "+keyStyle.Render("enter")+", or click here, to run Claude Code here, in "+folder+".",
 		"",
-		"It gets the keyboard; "+keyStyle.Render(claudeRelease)+" or a click outside it gives it back to the dashboard,",
+		"It gets the keyboard; "+keyStyle.Render("esc")+", "+keyStyle.Render(claudeRelease)+" or a click outside it gives it back to the dashboard,",
 		"and Claude keeps running in this tab until you quit it or the dashboard.",
 		"",
 		labelStyle.Render("c from anywhere in the dashboard comes back here."),
