@@ -59,7 +59,7 @@ brew install go tmux
 
    The first time you run `neptuno`, `neptuno init`, `add` or `up` in a
    terminal, it shows a menu of the tools it uses (git, Docker or Podman,
-   tmux or Rex, Claude Code, difi, lazygit and delta) with the missing ones
+   tmux or Rex, Claude Code, lazygit and delta) with the missing ones
    checked, and installs the ones you leave checked with Homebrew. The same
    menu turns lazygit settings on or off: word diffs, hiding
    whitespace-only changes, line counts per file, how far branches are

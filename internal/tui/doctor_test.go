@@ -27,7 +27,7 @@ func TestDoctorMenu(t *testing.T) {
 		Tools: []DoctorTool{
 			{Name: "git", Required: true, Installed: true, Installable: true},
 			{Name: "tmux or Rex", Required: true, Installable: true, Description: "windows"},
-			{Name: "difi", Installable: true},
+			{Name: "lazygit", Installable: true},
 		},
 		Settings: []DoctorSetting{
 			{ID: "word-diff", Description: "word diffs", On: true},
@@ -42,7 +42,7 @@ func TestDoctorMenu(t *testing.T) {
 		}
 	}
 	// Missing tools start checked; the installed one is skipped by the
-	// cursor. Uncheck difi, check icons.
+	// cursor. Uncheck lazygit, check icons.
 	doctorKeys(m, "j", " ", "j", "j", " ", "enter")
 	if !m.done {
 		t.Fatal("enter did not finish")
@@ -54,11 +54,11 @@ func TestDoctorMenu(t *testing.T) {
 }
 
 func TestDoctorMenuWithoutBrew(t *testing.T) {
-	m := newDoctorMenu(DoctorOptions{Tools: []DoctorTool{{Name: "difi", Hint: "no Homebrew; go install difi"}}})
+	m := newDoctorMenu(DoctorOptions{Tools: []DoctorTool{{Name: "lazygit", Hint: "no Homebrew; go install lazygit"}}})
 	if c := m.choice(); len(c.Install) != 0 {
 		t.Errorf("a tool neptuno can't install is checked: %+v", c)
 	}
-	if view := m.View(); !strings.Contains(view, "✗") || !strings.Contains(view, "go install difi") || strings.Contains(view, "Welcome") {
+	if view := m.View(); !strings.Contains(view, "✗") || !strings.Contains(view, "go install lazygit") || strings.Contains(view, "Welcome") {
 		t.Errorf("view:\n%s", view)
 	}
 }

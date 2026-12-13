@@ -31,7 +31,7 @@ var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions", "Claude"}
 // cursor.
 func (m *dashboard) tabOrder() []int {
 	if m.onProject {
-		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
+		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabActions}
 	}
 	return []int{tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
 }

@@ -2,9 +2,11 @@ package tui
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/robertoplancarte/neptuno/internal/mcp"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 )
@@ -145,5 +147,21 @@ func TestProjectPanelListsMCPServers(t *testing.T) {
 		if !strings.Contains(panel, want) {
 			t.Errorf("panel missing %q:\n%s", want, panel)
 		}
+	}
+}
+
+func TestProjectBoxHasNoLazygitTab(t *testing.T) {
+	m := newTestDashboard()
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m.tab = tabLazygit
+	key(m, "k")
+	if !m.onProject {
+		t.Fatal("k from the first repo did not go to the Project box")
+	}
+	if slices.Contains(m.tabOrder(), tabLazygit) || m.tab != tabInfo {
+		t.Errorf("Project box tabs %v, on tab %d; want no Lazygit tab, on Info", m.tabOrder(), m.tab)
+	}
+	if strings.Contains(m.View(), "Lazygit") {
+		t.Errorf("Project box shows a Lazygit tab:\n%s", m.View())
 	}
 }
