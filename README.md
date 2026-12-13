@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/logo_shadow.svg" alt="Neptuno logo" width="200">
+</p>
+
 # Neptuno
 
 Neptuno is an "environment as code" framework: one CLI and TUI that runs a
