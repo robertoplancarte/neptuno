@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,6 +160,9 @@ type dashboard struct {
 	// onAddRepo says the cursor is on the empty Repos list, whose one line
 	// adds a repo, rather than on m.cursor's row.
 	onAddRepo bool
+	// onProject says the cursor is on the Project box, whose keys act on
+	// the whole project.
+	onProject bool
 	// spinning is true while a spinner tick is on its way, which keeps the
 	// busy rows' spinners turning between refreshes.
 	spinning bool
@@ -331,7 +335,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case tea.KeyMsg:
-		cursor, tab, onAdd := m.cursor, m.tab, m.onAddRepo
+		cursor, tab, onAdd, onProject := m.cursor, m.tab, m.onAddRepo, m.onProject
 		var model tea.Model = m
 		var cmd tea.Cmd
 		if m.form != nil {
@@ -344,9 +348,9 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
 			m.search = nil
 		}
-		if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd {
+		if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
 			m.scroll = 0
-			if m.cursor < m.total() && !m.onAddRepo {
+			if m.cursor < m.total() && !m.offList() {
 				m.lastIn[m.section(m.cursor)] = m.cursor
 			}
 			cmd = tea.Batch(cmd, m.fetchPanel())
@@ -362,7 +366,7 @@ func (m *dashboard) clampCursor() {
 }
 
 func (m *dashboard) current() (orchestrate.ServiceStatus, bool) {
-	if m.onAddRepo || m.cursor < 0 || m.cursor >= len(m.rows) {
+	if m.offList() || m.cursor < 0 || m.cursor >= len(m.rows) {
 		return orchestrate.ServiceStatus{}, false
 	}
 	return m.rows[m.cursor], true
@@ -426,6 +430,11 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		m.search = nil
 		return m, nil
 	}
+	if m.onProject {
+		if cmd, handled := m.projectKey(key); handled {
+			return m, cmd
+		}
+	}
 	if v, onVolume := m.currentVolume(); onVolume {
 		if cmd, handled := m.volumeKey(v, key); handled {
 			return m, cmd
@@ -486,15 +495,22 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		m.scroll = max(0, m.scroll+step)
 	case "up", "k":
 		switch {
+		case m.onProject:
 		case m.onAddRepo:
+			m.selectProject()
 		case m.cursor > 0:
 			m.cursor--
 		case !m.hasRepos():
 			// Above the first service is the empty Repos list.
 			m.onAddRepo = true
+		default:
+			// Above the first repo is the Project box.
+			m.selectProject()
 		}
 	case "down", "j":
 		switch {
+		case m.onProject:
+			m.leaveProject()
 		case m.onAddRepo:
 			if m.total() > 0 {
 				m.onAddRepo, m.cursor = false, 0
@@ -724,6 +740,8 @@ func (m *dashboard) compactView() string {
 		b.WriteString("\n" + m.tracePanel(t, max(40, m.width)) + "\n")
 	} else if it, ok := m.currentTraceFolder(); ok {
 		b.WriteString("\n" + m.folderPanel(it, max(40, m.width)) + "\n")
+	} else if m.onProject {
+		b.WriteString("\n" + m.projectPanel())
 	} else if m.onAddRepo {
 		b.WriteString("\n" + addRepoHelp + "\n")
 	} else if r, ok := m.current(); ok {
@@ -814,7 +832,7 @@ func (m *dashboard) table() string {
 				envs := cells[len(cells)-1]
 				line = strings.TrimSuffix(line, envs) + envList(r, " ")
 			}
-			if idx[j] == m.cursor {
+			if m.cursorAt(idx[j]) {
 				b.WriteString(cursorStyle.Render("> ") + mark + line + "\n")
 			} else {
 				b.WriteString("  " + mark + line + "\n")
@@ -840,7 +858,7 @@ func (m *dashboard) table() string {
 		for j, c := range cells[1:] {
 			line := formatRow(c, vw)
 			line = strings.Replace(line, c[1], volumeStyleFor(c[1])(c[1]), 1)
-			if len(m.rows)+j == m.cursor {
+			if m.cursorAt(len(m.rows) + j) {
 				b.WriteString(cursorStyle.Render("> ") + "  " + line + "\n")
 			} else {
 				b.WriteString("    " + line + "\n")
@@ -854,7 +872,7 @@ func (m *dashboard) table() string {
 			b.WriteString("    " + labelStyle.Render(noTraces) + "\n")
 		}
 		for j, line := range m.traceRows(items) {
-			if len(m.rows)+len(m.volumes)+j == m.cursor {
+			if m.cursorAt(len(m.rows) + len(m.volumes) + j) {
 				b.WriteString(cursorStyle.Render("> ") + "  " + line + "\n")
 			} else {
 				b.WriteString("    " + line + "\n")
@@ -867,9 +885,20 @@ func (m *dashboard) table() string {
 // jumpSection moves the cursor to the next list in direction dir (1 down,
 // -1 up, wrapping around) that has rows, where the cursor last was in it.
 func (m *dashboard) jumpSection(dir int) {
-	s, n := m.focusSection(), m.sections()
-	for range n {
-		s = (s + dir + n) % n
+	// The Project box comes before the lists.
+	order := []int{sectionProject}
+	for s := range m.sections() {
+		order = append(order, s)
+	}
+	at := slices.Index(order, m.focusSection())
+	for range order {
+		at = (at + dir + len(order)) % len(order)
+		s := order[at]
+		if s == sectionProject {
+			m.selectProject()
+			return
+		}
+		m.onProject = false
 		if s == sectionRepos && !m.hasRepos() {
 			// The empty Repos list is a stop, to add a repo from.
 			m.onAddRepo = true

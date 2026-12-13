@@ -205,7 +205,7 @@ func (m *dashboard) traceItems() []traceItem {
 func (m *dashboard) currentTraceItem() (traceItem, bool) {
 	list := m.traceItems()
 	i := m.cursor - len(m.rows) - len(m.volumes)
-	if m.onAddRepo || i < 0 || i >= len(list) {
+	if m.offList() || i < 0 || i >= len(list) {
 		return traceItem{}, false
 	}
 	return list[i], true
@@ -490,7 +490,7 @@ func (m *dashboard) traceLines(height, width int) []string {
 	}
 	var lines []string
 	for j := start; j < len(rows) && len(lines) < height; j++ {
-		if len(m.rows)+len(m.volumes)+j == m.cursor {
+		if m.cursorAt(len(m.rows) + len(m.volumes) + j) {
 			plain := ansi.Truncate("  "+ansi.Strip(rows[j]), width, "…")
 			lines = append(lines, selectedRow.Render(plain+strings.Repeat(" ", max(0, width-lipgloss.Width(plain)))))
 			continue

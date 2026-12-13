@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,9 @@ func (m *dashboard) runAll(name string, targets []string, cmds ...[]string) tea.
 	}
 	m.message = name + "…"
 	// Follow the output when it is about the row under the cursor.
+	if m.onProject && slices.Contains(targets, projectAction) {
+		m.tab = tabLogs
+	}
 	if r, ok := m.current(); ok {
 		for _, t := range targets {
 			if t == r.Name {

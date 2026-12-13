@@ -214,6 +214,10 @@ func TestDashboardPanels(t *testing.T) {
 		t.Errorf("tab went to %s, want postgres", r.Name)
 	}
 	key(m, "tab")
+	if !m.onProject {
+		t.Errorf("tab from the last list went to cursor %d, want the Project box", m.cursor)
+	}
+	key(m, "tab")
 	if r, _ := m.current(); r.Name != "docs" {
 		t.Errorf("tab back went to %s, want docs", r.Name)
 	}

@@ -123,7 +123,7 @@ func (m *dashboard) findMatch(section int, query string, start, dir int, inclusi
 // searchSection is the list a search in it would search, or -1 when the
 // cursor rests on the empty Repos list.
 func (m *dashboard) searchSection() int {
-	if m.onAddRepo || m.total() == 0 {
+	if m.offList() || m.total() == 0 {
 		return -1
 	}
 	return m.focusSection()
