@@ -215,6 +215,13 @@ make download links, which are signed for `http://s3.localhost` so they open
 in the browser. It comes checked in `neptuno init` and needs `s3`; projects
 made before it get it by running `neptuno init` again.
 
+SeaweedFS reads its users from `seaweedfs/s3.json`. `neptuno`, with the
+`neptuno` keys repos and S3 Manager use, is an admin, since SeaweedFS lists
+buckets only to a user it knows; `anonymous` lets unsigned requests, such as
+`curl`, do anything, as before. Other keys are refused. `neptuno init` adds
+the file to projects made before it; recreate the container after with
+`neptuno compose up -d s3`.
+
 Things to know:
 
 - `curl` takes every `*.localhost` name to 127.0.0.1 without asking DNS, so

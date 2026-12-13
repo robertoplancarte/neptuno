@@ -45,6 +45,9 @@ func newUpCommand() *cobra.Command {
 			if scaffold.S3UpgradeNeeded(o.Project.Root) {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: this project reaches S3 at %s, so presigned URLs don't open in the browser; run `neptuno init` to move it to %s\n", scaffold.OldS3Endpoint, scaffold.S3Endpoint)
 			}
+			if scaffold.S3UsersNeeded(o.Project.Root) {
+				fmt.Fprintln(cmd.ErrOrStderr(), "note: this project's SeaweedFS has no users, so it lists no buckets (S3 Manager shows none); run `neptuno init` to add them")
+			}
 			extra, err := env.ParseAssignments(set)
 			if err != nil {
 				return err

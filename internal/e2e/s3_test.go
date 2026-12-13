@@ -88,6 +88,11 @@ func TestPresignedURLsOpenFromHostAndContainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("creating the bucket through %s: %v", endpoint, err)
 	}
+	// SeaweedFS lists buckets only to a user it knows, which S3Config makes
+	// the neptuno keys; S3 Manager's front page is this list.
+	if got, err := aws("", "aws --endpoint-url "+endpoint+" s3api list-buckets --query 'Buckets[].Name' --output text"); err != nil || !strings.Contains(got, "e2e") {
+		t.Errorf("list-buckets = %q, %v; want the e2e bucket", got, err)
+	}
 	if _, err := aws("hello from neptuno", "aws --endpoint-url "+endpoint+" s3 cp - s3://e2e/hello.txt"); err != nil {
 		t.Fatalf("upload: %v", err)
 	}

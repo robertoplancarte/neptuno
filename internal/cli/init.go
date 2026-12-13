@@ -215,9 +215,33 @@ func addServices(cmd *cobra.Command, root string, chosen []string, interactive b
 	return nil
 }
 
-// upgradeS3 moves a project made before s3.localhost to it, and says what
+// upgradeS3 moves a project made before s3.localhost to it, and gives
+// its s3 service the users that let SeaweedFS list buckets, and says what
 // it changed. It reports whether it changed anything.
 func upgradeS3(cmd *cobra.Command, root string) (bool, error) {
+	moved, err := moveS3(cmd, root)
+	if err != nil {
+		return moved, err
+	}
+	log, err := scaffold.UpgradeS3Users(root)
+	changed := false
+	if len(log) > 0 {
+		out := cmd.OutOrStdout()
+		fmt.Fprintf(out, "Gave %s/'s SeaweedFS its users, so it lists buckets, as S3 Manager shows them:\n", filepath.Base(root))
+		for _, l := range log {
+			fmt.Fprintf(out, "  %s\n", l)
+			changed = changed || !strings.HasPrefix(l, "note ")
+		}
+		if changed {
+			fmt.Fprintf(out, "Recreate the s3 container with `%s up -d s3` so it reads them.\n", engine.Current().ComposeCommand())
+		}
+	}
+	return moved || changed, err
+}
+
+// moveS3 moves a project made before s3.localhost to it, and says what it
+// changed. It reports whether it changed anything.
+func moveS3(cmd *cobra.Command, root string) (bool, error) {
 	log, err := scaffold.UpgradeS3(root)
 	if len(log) == 0 {
 		return false, err
