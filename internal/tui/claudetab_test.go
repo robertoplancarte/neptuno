@@ -168,6 +168,16 @@ func TestClaudeTabRunsClaudeInThePanel(t *testing.T) {
 		t.Fatal("enter did not go back to the running Claude")
 	}
 
+	// esc gives the keyboard back too.
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.claudeFocus || m.claudeTab.exited() {
+		t.Fatalf("esc: focus %t, exited %t", m.claudeFocus, m.claudeTab.exited())
+	}
+	key(m, "enter")
+	if !m.claudeFocus {
+		t.Fatal("enter after esc did not go back to the running Claude")
+	}
+
 	// When Claude quits, the tab says so and enter starts it again.
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	pump(t, m, cmd, "Claude Code exited")
