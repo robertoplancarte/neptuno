@@ -804,9 +804,9 @@ the Caddyfile's sites; terminals with OSC 8 hyperlinks make them clickable
 (in tmux, set `terminal-features` to include `hyperlinks`). **Env** has the repo's resolved variables and the file each
 came from (as `neptuno env show` prints them), and **Logs** follows the
 container's output (`docker compose logs`); a `run: host` repo's output is in
-its window. **Difi** shows the repo's branch and whether it has
+its window. **Lazygit** shows the repo's branch and whether it has
 uncommitted changes; press `enter` there, or `g` from any tab, to run
-[difi](https://github.com/xguot/difi) in `repos/<repo>` on the
+[lazygit](https://github.com/jesseduffield/lazygit) in `repos/<repo>` on the
 host. It takes the dashboard's pane until you quit it with `q`. **Actions** lists everything you can do to the row under the
 cursor, each with its key, and says why one can't run right now (a stopped
 repo has no window to open, say); press `enter` there to pick one with the
@@ -828,7 +828,7 @@ to a plain list.
 | `r` | restart a repo's processes |
 | `e` | switch a repo's env, then restart it if it is running |
 | `c` | move to Claude Code, in the Project box's Claude tab, and hand it the keyboard |
-| `g` | open difi in the repo's folder, `repos/<repo>`, to review its uncommitted changes; quit it with `q` to come back |
+| `g` | open lazygit in the repo's folder, `repos/<repo>`; quit it to come back |
 | `v` | open your `$EDITOR` (vim if unset) on the repo's folder, `repos/<repo>`; quit it to come back |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
 | `n` | add a repo (see below) |

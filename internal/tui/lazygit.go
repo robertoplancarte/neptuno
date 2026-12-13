@@ -20,10 +20,10 @@ func (m *dashboard) repoDir(name string) string {
 	return filepath.Join(m.opts.Root, "repos", name)
 }
 
-// difiText is the Difi tab: what enter opens, or why it can't.
-func (m *dashboard) difiText(r orchestrate.ServiceStatus) string {
+// lazygitText is the Lazygit tab: what enter opens, or why it can't.
+func (m *dashboard) lazygitText(r orchestrate.ServiceStatus) string {
 	if !r.Repo {
-		return r.Name + " is a container from compose.yml.\nDifi works on repos, in their folder under repos/."
+		return r.Name + " is a container from compose.yml.\nLazygit works on repos, in their folder under repos/."
 	}
 	lines := []string{nameStyle.Render(r.Name), ""}
 	add := func(label, value string) {
@@ -39,41 +39,41 @@ func (m *dashboard) difiText(r orchestrate.ServiceStatus) string {
 		}
 	}
 	lines = append(lines, "")
-	switch note := m.difiNote(r); {
+	switch note := m.lazygitNote(r); {
 	case note != "":
 		lines = append(lines, warnStyle.Render(note))
 	default:
 		lines = append(lines,
-			"Press "+keyStyle.Render("enter")+" (or "+keyStyle.Render("g")+" from any tab) to review repos/"+r.Name+"'s changes against HEAD in difi.",
+			"Press "+keyStyle.Render("enter")+" (or "+keyStyle.Render("g")+" from any tab) to open lazygit in repos/"+r.Name+".",
 			labelStyle.Render("It runs on the host and takes this pane; quit it with q to come back here."))
 	}
 	return strings.Join(lines, "\n")
 }
 
-// difiNote says why difi can't open for r now; empty means it can.
-func (m *dashboard) difiNote(r orchestrate.ServiceStatus) string {
+// lazygitNote says why lazygit can't open for r now; empty means it can.
+func (m *dashboard) lazygitNote(r orchestrate.ServiceStatus) string {
 	if !r.Repo {
-		return r.Name + " is a container; difi works on repos"
+		return r.Name + " is a container; lazygit works on repos"
 	}
 	if _, err := os.Stat(m.repoDir(r.Name)); err != nil {
 		return "repos/" + r.Name + " is not checked out"
 	}
-	if _, err := lookPath("difi"); err != nil {
-		return "difi is not installed; brew install difi"
+	if _, err := lookPath("lazygit"); err != nil {
+		return "lazygit is not installed; brew install lazygit"
 	}
 	return ""
 }
 
-// difi runs difi in a repo's folder with the terminal, coming back to
+// lazygit runs lazygit in a repo's folder with the terminal, coming back to
 // the dashboard when it quits.
-func (m *dashboard) difi(r orchestrate.ServiceStatus) tea.Cmd {
-	if note := m.difiNote(r); note != "" {
+func (m *dashboard) lazygit(r orchestrate.ServiceStatus) tea.Cmd {
+	if note := m.lazygitNote(r); note != "" {
 		m.message = note
 		return nil
 	}
-	cmd := exec.Command("difi")
+	cmd := exec.Command("lazygit")
 	cmd.Dir = m.repoDir(r.Name)
-	action := "difi in " + r.Name
+	action := "lazygit in " + r.Name
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
 }
 

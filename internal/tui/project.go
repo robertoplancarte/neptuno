@@ -274,13 +274,13 @@ func (m *dashboard) projectPanel() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// projectTabText is the Project box's Env and Difi tabs, which belong to
+// projectTabText is the Project box's Env and Lazygit tabs, which belong to
 // repos.
 func projectTabText(tab int) string {
 	if tab == tabEnv {
 		return "Envs belong to repos: move down to one to see its variables."
 	}
-	return "Difi opens in a repo's folder: move down to one and press g."
+	return "Lazygit opens in a repo's folder: move down to one and press g."
 }
 
 // cursorAt says whether row i shows as the one under the cursor: not while
