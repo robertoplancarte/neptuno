@@ -807,7 +807,7 @@ to a plain list.
 | Key | Does |
 | --- | --- |
 | `↑` `↓` / `j` `k` | move |
-| `←` `→` / `h` `l` / `tab` | jump between the repos, services, volumes and project integration tests lists |
+| `←` `→` / `h` `l` / `tab` | jump between the Project box and the repos, services, volumes and project integration tests lists |
 | `[` `]` | switch the right panel's tab |
 | `PgUp` `PgDn` / `ctrl+u` `ctrl+d` | scroll the right panel |
 | `space` | select rows; `a` selects all |
@@ -847,6 +847,26 @@ succeeds. The bottom line says when it is done or failed, and a service
 takes one command at a time. Starting or restarting a service (`u`, `r`, or `e` on a
 running repo) clears its Logs tab, which then shows only that run's output;
 stopping it keeps the last run's logs until it starts again.
+
+### The Project box
+
+`↑` from the first repo, or `←` `→` past the lists, puts the cursor on the
+**Project** box. The right panel then covers the whole project: every repo
+and service with its state, how many are running, each MCP server the repos
+declare and whether it answers, and whether `.mcp.json` and Claude desktop
+are set up. Its keys act on everything at once, in the background, so the
+dashboard stays up:
+
+| Key | Does |
+| --- | --- |
+| `u` | start every repo and service (`neptuno up --all --detach`) |
+| `s` | stop every repo's processes and every container, after you confirm with `y` (`neptuno down` naming each one, so the session and the dashboard stay; containers are stopped, not removed) |
+| `r` | restart every running repo's processes |
+| `m` | write `.mcp.json` for Claude Code (`neptuno mcp sync`) |
+| `enter` | open the project's Actions tab |
+
+Their output goes to the Project box's Logs tab and to every service's.
+`↓` goes back to the repos.
 
 ### Adding a repo
 

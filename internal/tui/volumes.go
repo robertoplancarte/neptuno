@@ -47,7 +47,7 @@ func (m *dashboard) total() int { return len(m.rows) + len(m.volumes) + len(m.tr
 // currentVolume is the volume under the cursor, if it is on one.
 func (m *dashboard) currentVolume() (orchestrate.Volume, bool) {
 	i := m.cursor - len(m.rows)
-	if m.onAddRepo || i < 0 || i >= len(m.volumes) {
+	if m.offList() || i < 0 || i >= len(m.volumes) {
 		return orchestrate.Volume{}, false
 	}
 	return m.volumes[i], true
@@ -55,6 +55,9 @@ func (m *dashboard) currentVolume() (orchestrate.Volume, bool) {
 
 // focusSection is the left-hand list the cursor is in.
 func (m *dashboard) focusSection() int {
+	if m.onProject {
+		return sectionProject
+	}
 	if m.onAddRepo {
 		return sectionRepos
 	}

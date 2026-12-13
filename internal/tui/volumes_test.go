@@ -63,7 +63,7 @@ func TestDashboardListsVolumesOnTheLeft(t *testing.T) {
 	if v, ok := m.currentVolume(); !ok || v.Name != "api_bundle" {
 		t.Fatalf("tab tab did not reach the volumes: cursor %d", m.cursor)
 	}
-	key(m, "tab")
+	key(m, "tab", "tab")
 	if r, ok := m.current(); !ok || r.Name != "api" {
 		t.Errorf("tab from the volumes did not go back to the repos: cursor %d", m.cursor)
 	}
@@ -150,12 +150,16 @@ func TestArrowsMoveBetweenListsAndBracketsBetweenTabs(t *testing.T) {
 		t.Fatalf("right from the services did not reach the volumes: cursor %d", m.cursor)
 	}
 	key(m, "right")
-	if r, ok := m.current(); !ok || r.Name != "api" {
-		t.Errorf("right from the volumes did not wrap to the repos: cursor %d", m.cursor)
+	if !m.onProject {
+		t.Errorf("right from the volumes did not wrap to the Project box: cursor %d", m.cursor)
 	}
-	key(m, "left")
+	key(m, "right")
+	if r, ok := m.current(); !ok || r.Name != "api" {
+		t.Errorf("right from the Project box did not reach the repos: cursor %d", m.cursor)
+	}
+	key(m, "left", "left")
 	if _, ok := m.currentVolume(); !ok {
-		t.Errorf("left from the repos did not wrap to the volumes: cursor %d", m.cursor)
+		t.Errorf("left from the repos did not wrap, past the Project box, to the volumes: cursor %d", m.cursor)
 	}
 	key(m, "left", "left")
 	if r, ok := m.current(); !ok || r.Name != "api" || m.tab != tabInfo {

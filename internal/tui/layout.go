@@ -160,6 +160,8 @@ func (m *dashboard) layoutView() string {
 	projectH := len(projectLines) + 2
 	rest := bodyH - projectH
 	focus := m.focusSection()
+	// With the Project box focused, the Repos list takes the spare room.
+	grow := max(focus, sectionRepos)
 	counts := []int{len(repos), len(svcs), len(m.volumes)}
 	if m.showTraces() {
 		counts = append(counts, len(m.traceItems()))
@@ -168,15 +170,15 @@ func (m *dashboard) layoutView() string {
 	heights := make([]int, len(counts))
 	used := 0
 	for s, n := range counts {
-		if s != focus {
+		if s != grow {
 			heights[s] = min(max(n+2, 3), max(3, rest/(len(counts)+1)))
 			used += heights[s]
 		}
 	}
-	heights[focus] = rest - used
+	heights[grow] = rest - used
 
 	boxes := []string{
-		box("Project", projectLines, leftW, projectH, false),
+		box("Project", projectLines, leftW, projectH, focus == sectionProject),
 		box(fmt.Sprintf("Repos %d", len(repos))+m.searchTitle(sectionRepos), m.repoLines(repos, heights[0]-2, leftW-2), leftW, heights[0], focus == sectionRepos),
 		box(fmt.Sprintf("Services %d", len(svcs))+m.searchTitle(sectionServices), m.listLines(svcs, heights[1]-2, leftW-2), leftW, heights[1], focus == sectionServices),
 		box(fmt.Sprintf("Volumes %d", len(m.volumes))+m.searchTitle(sectionVolumes), m.volumeLines(heights[2]-2, leftW-2), leftW, heights[2], focus == sectionVolumes),
@@ -275,7 +277,7 @@ func (m *dashboard) listLines(idx []int, height, width int) []string {
 			mark = "✓"
 		}
 		plain := mark + " " + formatRow(c, widths)
-		if idx[j] == m.cursor {
+		if m.cursorAt(idx[j]) {
 			plain = ansi.Truncate(plain, width, "…")
 			lines = append(lines, selectedRow.Render(plain+strings.Repeat(" ", max(0, width-lipgloss.Width(plain)))))
 			continue
@@ -307,7 +309,7 @@ func (m *dashboard) volumeLines(height, width int) []string {
 	var lines []string
 	for j := start; j < len(cells) && len(lines) < height; j++ {
 		plain := "  " + formatRow(cells[j], widths)
-		if len(m.rows)+j == m.cursor {
+		if m.cursorAt(len(m.rows) + j) {
 			plain = ansi.Truncate(plain, width, "…")
 			lines = append(lines, selectedRow.Render(plain+strings.Repeat(" ", max(0, width-lipgloss.Width(plain)))))
 			continue
@@ -374,6 +376,12 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.tracePanel(tr, width)
 	case onFolder:
 		text = m.folderPanel(folder, width)
+	case m.onProject && m.tab == tabInfo:
+		text = m.projectPanel()
+	case m.onProject && m.tab == tabLogs:
+		text = m.logsPanel(projectAction, labelStyle.Render("No project-wide action yet: u, s and r here act on every repo and service."))
+	case m.onProject:
+		text = projectTabText(m.tab)
 	case m.onAddRepo:
 		text = addRepoHelp
 	case !ok:
@@ -397,7 +405,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 		lines = wrapWarnings(lines, width)
 	}
 	// Logs follow the end, like tail -f, unless scrolled up.
-	if m.tab == tabLogs && m.envs == nil && m.menu == nil && m.form == nil && ok {
+	if m.tab == tabLogs && m.envs == nil && m.menu == nil && m.form == nil && (ok || m.onProject) {
 		end := max(0, len(lines)-height-m.scroll)
 		m.scroll = min(m.scroll, max(0, len(lines)-height))
 		lines = lines[end:]
@@ -423,6 +431,16 @@ func (m *dashboard) keyBar(width int) string {
 		keys[0] = [2]string{"enter", "lazygit"}
 	} else if m.onAddRepo {
 		keys = [][2]string{{"enter", "add a repo"}, {"↓ →", "services"}, {"[ ]", "tab"}, {"c", "claude"}, {"f", "refresh"}, {"q", "quit"}}
+	}
+	if m.onProject {
+		keys = [][2]string{{"enter", "project actions"}, {"u", "up all"}, {"s", "stop all"}, {"r", "restart repos"}, {"m", "mcp sync"},
+			{"c", "claude"}, {"n", "add repo"}, {"↓", "repos"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		if m.tab == tabActions {
+			keys[0] = [2]string{"enter", "choose action"}
+		}
+		if m.confirm == projectAction {
+			keys = [][2]string{{"y", "stop everything"}, {"any other key", "cancels"}}
+		}
 	}
 	if m.envs != nil {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "switch"}, {"esc", "cancel"}}

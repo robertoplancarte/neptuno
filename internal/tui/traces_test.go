@@ -143,7 +143,7 @@ func TestDashboardListsRecordings(t *testing.T) {
 		t.Errorf("opened %q", *opened)
 	}
 
-	key(m, "tab")
+	key(m, "tab", "tab")
 	if r, ok := m.current(); !ok || r.Name != "api" {
 		t.Errorf("tab from the recordings did not go back to the repos: cursor %d", m.cursor)
 	}
@@ -197,8 +197,9 @@ func TestDashboardEmptyRecordings(t *testing.T) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
 	}
-	// With nothing in it, tab skips the list.
-	key(m, "tab", "tab")
+	// With nothing in it, tab skips the list, on to the Project box and
+	// back to the repos.
+	key(m, "tab", "tab", "tab")
 	if _, ok := m.currentTrace(); ok || m.focusSection() != sectionRepos {
 		t.Errorf("tab stopped on the empty Project Integration Tests list: cursor %d", m.cursor)
 	}

@@ -22,6 +22,9 @@ func (m *dashboard) availableActions() []menuAction {
 	var list []menuAction
 	add := func(key, label, note string) { list = append(list, menuAction{key, label, note}) }
 
+	if m.onProject {
+		return m.projectActions()
+	}
 	if v, ok := m.currentVolume(); ok {
 		note := ""
 		if v.External {
