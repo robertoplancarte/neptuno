@@ -54,6 +54,9 @@ func TestTmuxSupervisor(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(sockDir) })
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", sockDir)
+	// Inside a Rex terminal, neptuno would drive Rex instead of tmux.
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("REX_SESSION", "")
 	t.Cleanup(func() { _ = exec.Command("tmux", "kill-server").Run() })
 	oldPoll := pollInterval
 	pollInterval = 50 * time.Millisecond
