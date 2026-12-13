@@ -10,6 +10,7 @@ import (
 )
 
 func TestClaudeTabComesFirstOnTheProjectOnly(t *testing.T) {
+	fakeClaude(t)
 	m := newTestDashboard()
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	if strings.Contains(m.tabTitle(), "Claude") {
