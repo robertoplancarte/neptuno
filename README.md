@@ -113,7 +113,7 @@ brew install go tmux
 ```sh
 neptuno init acme
 cd acme
-neptuno compose up -d  # Caddy, PostgreSQL 18, Valkey 8, SeaweedFS, Mailpit, Hook0
+neptuno compose up -d  # Caddy, PostgreSQL 18, Valkey 8, SeaweedFS, S3 Manager, Mailpit, Hook0
 ```
 
 In a terminal, `neptuno init` first shows a checklist of the shared
@@ -160,6 +160,7 @@ acme/
 | PostgreSQL | `postgres:18` | `localhost:5432` |
 | Valkey | `valkey/valkey:8` | `localhost:6379` |
 | Object storage | `chrislusf/seaweedfs` | `localhost:8333`, `s3.localhost` |
+| Object storage UI | `cloudlena/s3manager` | `s3-manager.localhost` |
 | Mail catcher | `axllent/mailpit:v1` | SMTP `localhost:1025`, inbox `localhost:8025`, `mailpit.localhost` |
 | Webhooks | `hook0/hook0-api`, `hook0/hook0-output-worker`, `hook0/hook0-frontend` | API `localhost:8081`, dashboard `hook0.localhost` |
 | Browsers (opt-in) | `mcr.microsoft.com/playwright` | tests `ws://playwright:3000/`, MCP `playwright.localhost/mcp`, Trace Viewer `playwright.localhost/trace/` |
@@ -206,6 +207,13 @@ app needs to proxy files through itself. Caddy passes the `Host` header on
 unchanged, which SigV4 signatures cover. Use path-style addressing
 (`force_path_style: true`): `<bucket>.s3.localhost` reaches nothing.
 `localhost:8333` still reaches SeaweedFS directly from this machine.
+
+[S3 Manager](https://github.com/cloudlena/s3manager), the `s3-manager`
+service, shows the buckets at `http://s3-manager.localhost`: create and delete
+buckets, browse, upload, download and delete files, edit bucket policies and
+make download links, which are signed for `http://s3.localhost` so they open
+in the browser. It comes checked in `neptuno init` and needs `s3`; projects
+made before it get it by running `neptuno init` again.
 
 Things to know:
 

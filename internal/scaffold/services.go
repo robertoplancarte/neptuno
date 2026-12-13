@@ -367,6 +367,32 @@ S3_ENDPOINT=` + S3Endpoint + `
 `,
 	},
 	{
+		Name:        "s3-manager",
+		Title:       "S3 Manager",
+		Description: "S3 Manager, a web UI for the s3 service's buckets and files (needs s3)",
+		Address:     "s3-manager:8080",
+		Hosts:       []string{"http://s3-manager.localhost"},
+		Requires:    []string{"s3"},
+		Compose: `# S3 Manager shows the s3 service's buckets at http://s3-manager.localhost:
+# create and delete buckets, browse, upload, download and delete files, edit
+# bucket policies and make download links. The links are signed for
+# http://s3.localhost, so they open in the browser, like the ones repos sign.
+s3-manager:
+  image: cloudlena/s3manager:v0.13.0
+  environment:
+    S3_1_NAME: s3
+    S3_1_ENDPOINT: s3:8333
+    S3_1_ACCESS_KEY_ID: neptuno
+    S3_1_SECRET_ACCESS_KEY: neptuno
+    S3_1_USE_SSL: "false"
+    S3_1_BUCKET_LOOKUP: Path
+    S3_1_REGION: us-east-1
+    S3_1_PRESIGN_URL: ` + S3Endpoint + `
+  depends_on: [s3]
+`,
+		Site: "http://s3-manager.localhost {\n\treverse_proxy s3-manager:8080\n}",
+	},
+	{
 		Name:        "mailpit",
 		Title:       "Mailpit",
 		Description: "Mailpit, an SMTP server that catches mail and shows it in a web inbox",

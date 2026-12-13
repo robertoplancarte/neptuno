@@ -148,3 +148,32 @@ func TestTraceViewerURL(t *testing.T) {
 		}
 	}
 }
+
+func TestS3Manager(t *testing.T) {
+	if _, required, err := ResolveServices([]string{"s3-manager"}); err != nil || strings.Join(required, ",") != "s3" {
+		t.Errorf("s3-manager requires %v, %v; want s3", required, err)
+	}
+
+	// A project made with s3 alone gets S3 Manager when init runs again.
+	dir := filepath.Join(t.TempDir(), "acme")
+	if _, err := Init(Options{Name: "acme", Dir: dir, Services: []string{"s3"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddServices(dir, []string{"s3-manager"}); err != nil {
+		t.Fatal(err)
+	}
+	have, err := ExistingServices(dir)
+	if err != nil || strings.Join(have, ",") != "s3,s3-manager" {
+		t.Fatalf("services = %v, %v", have, err)
+	}
+	compose, _ := os.ReadFile(filepath.Join(dir, "compose.yml"))
+	for _, want := range []string{"image: cloudlena/s3manager:", "S3_1_ENDPOINT: s3:8333", "S3_1_BUCKET_LOOKUP: Path", "S3_1_PRESIGN_URL: http://s3.localhost", "depends_on: [s3]"} {
+		if !strings.Contains(string(compose), want) {
+			t.Errorf("compose.yml lacks %q:\n%s", want, compose)
+		}
+	}
+	caddy, _ := os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	if !strings.Contains(string(caddy), "http://s3-manager.localhost {\n\treverse_proxy s3-manager:8080\n}") {
+		t.Errorf("Caddyfile:\n%s", caddy)
+	}
+}
