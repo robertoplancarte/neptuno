@@ -200,8 +200,8 @@ func TestDashboardPanels(t *testing.T) {
 		t.Errorf("Logs tab:\n%s", view)
 	}
 	key(m, "]")
-	if view := m.View(); m.tab != tabLazygit || !strings.Contains(view, "repos/api") || !strings.Contains(view, "enter lazygit") {
-		t.Errorf("Lazygit tab:\n%s", view)
+	if view := m.View(); m.tab != tabDifi || !strings.Contains(view, "repos/api") || !strings.Contains(view, "enter difi") {
+		t.Errorf("Difi tab:\n%s", view)
 	}
 	key(m, "]", "]")
 	if m.tab != tabInfo {
