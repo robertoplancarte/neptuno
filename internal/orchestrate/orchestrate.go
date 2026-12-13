@@ -422,22 +422,16 @@ func (o *Orchestrator) OpenDashboard() error {
 
 // TakeOverTerminal reports whether the dashboard should run in this
 // terminal, as the dashboard window of the project's session: in Rex, the
-// tab neptuno was started from becomes the dashboard window, with Claude
-// Code below it, unless the project has a dashboard window elsewhere.
+// tab neptuno was started from becomes the dashboard window, unless the
+// project has a dashboard window elsewhere.
 func (o *Orchestrator) TakeOverTerminal() (bool, error) {
 	t, ok := o.Mux().(interface{ TakeOverTerminal() (bool, error) })
 	if !ok || o.Runner.LookPath(o.Mux().Name()) != nil {
 		return false, nil
 	}
-	hasClaude := o.claudePane() != ""
 	here, err := t.TakeOverTerminal()
 	if err != nil || !here {
 		return false, err
-	}
-	if !hasClaude {
-		if err := o.splitClaude(nil); err != nil {
-			fmt.Fprintf(o.Log, "warning: could not open Claude Code below the dashboard: %v\n", err)
-		}
 	}
 	return true, nil
 }
@@ -448,41 +442,23 @@ func (o *Orchestrator) TakeOverTerminal() (bool, error) {
 const DashboardCommand = "dashboard"
 
 // ensureDashboard makes sure the project's session exists and its first
-// window, named neptuno, runs the dashboard, with Claude Code in a pane
-// below it. A dashboard closed with q comes back before the first window,
+// window, named neptuno, runs the dashboard, which runs Claude Code in its
+// Claude tab. A dashboard closed with q comes back before the first window,
 // next to the others.
 func (o *Orchestrator) ensureDashboard() error {
 	return o.ensureDashboardWith(nil)
 }
 
 // ensureDashboardWith is ensureDashboard, passing claudeArgs to the Claude
-// Code pane when it opens the window.
+// Code the dashboard starts when it opens the window. The dashboard runs
+// Claude in the project root, so it reads the project's .mcp.json,
+// AGENTS.md, CLAUDE.md, .claude/settings.json and the repos' subagents in
+// .claude/agents.
 func (o *Orchestrator) ensureDashboardWith(claudeArgs []string) error {
-	command := procfile.Quote(o.Neptuno) + " " + DashboardCommand
 	if o.hasWindow(DashboardWindow) {
 		return nil
 	}
-	if err := o.Mux().NewDashboardWindow(command); err != nil {
-		return err
-	}
-	return o.splitClaude(claudeArgs)
-}
-
-// DashboardClaudePane is the share of the dashboard window, in percent,
-// that the Claude Code pane below the dashboard takes.
-const DashboardClaudePane = 50
-
-// splitClaude splits the dashboard window top and bottom and runs Claude
-// Code on the host in the bottom pane, in the project root, so it reads the
-// project's .mcp.json, AGENTS.md, CLAUDE.md, .claude/settings.json and the
-// repos' subagents in .claude/agents. The dashboard keeps focus. Without
-// claude on PATH the dashboard gets the whole window.
-func (o *Orchestrator) splitClaude(args []string) error {
-	if o.Runner.LookPath("claude") != nil {
-		fmt.Fprintln(o.Log, "claude not found on PATH, so the dashboard window has no Claude Code pane.")
-		return nil
-	}
-	return o.Mux().SplitClaude(claudeCommand(args), DashboardClaudePane)
+	return o.Mux().NewDashboardWindow(o.dashboardCommand(claudeArgs))
 }
 
 // runFile holds the ID of the repo's current run, relative to the project
@@ -532,8 +508,9 @@ func (o *Orchestrator) setRun(repo, run string) error {
 // shell from the process it replaced.
 const deadPaneMark = ": neptuno-shell; "
 
-// claudeMark starts the command of the Claude Code pane below the
-// dashboard, so Claude can find it again.
+// claudeMark started the command of the Claude Code pane that older
+// neptunos opened below the dashboard. A session they started may still
+// have one.
 const claudeMark = ": neptuno-claude; "
 
 // ClosesOnExit reports whether the pane-died hook closes a pane with this

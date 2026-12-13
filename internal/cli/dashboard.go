@@ -46,12 +46,12 @@ func runDashboard(cmd *cobra.Command) error {
 	}
 	if name := o.Mux().Name(); !onPath(name) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s not found on PATH, so the dashboard runs in this terminal.\n", name)
-		return dashboardHere(o)
+		return dashboardHere(o, nil)
 	}
 	if here, err := o.TakeOverTerminal(); err != nil {
 		return err
 	} else if here {
-		return dashboardHere(o)
+		return dashboardHere(o, nil)
 	}
 	return o.OpenDashboard()
 }
@@ -60,12 +60,19 @@ func runDashboard(cmd *cobra.Command) error {
 // dashboard window of the project's session runs it.
 func newDashboardCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   orchestrate.DashboardCommand,
+		Use:   orchestrate.DashboardCommand + " [-- claude-args...]",
 		Short: "Run the dashboard in this terminal, outside the tmux session",
 		Long: "Runs the dashboard right here instead of in the project's tmux session.\n" +
-			"`neptuno` with no arguments opens it in the session's neptuno window.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+			"`neptuno` with no arguments opens it in the session's neptuno window.\n\n" +
+			"It opens on the Project box's Claude tab, running Claude Code in the project\n" +
+			"folder. Arguments after -- go to claude.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 && cmd.ArgsLenAtDash() != 0 {
+				return fmt.Errorf("unexpected argument %q; put arguments for claude after --", args[0])
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
 			if err != nil {
 				return err
@@ -75,7 +82,7 @@ func newDashboardCommand() *cobra.Command {
 				fmt.Fprint(cmd.OutOrStdout(), tui.RenderStatus(rows)+tui.StatusWarnings(rows, o.HostWarnings()))
 				return nil
 			}
-			return dashboardHere(o)
+			return dashboardHere(o, args)
 		},
 	}
 }
@@ -88,7 +95,9 @@ func isTerminal() bool {
 // before probing it again, unless its service changes state first.
 const mcpProbeAge = 30 * time.Second
 
-func dashboardHere(o *orchestrate.Orchestrator) error {
+// dashboardHere runs the dashboard in this terminal, starting Claude Code
+// in its Claude tab with claudeArgs.
+func dashboardHere(o *orchestrate.Orchestrator, claudeArgs []string) error {
 	prober := mcp.NewProber(mcpProbeAge, 800*time.Millisecond)
 	live := newLiveOrchestrator(o)
 	live.base.MCPProber = prober
@@ -112,6 +121,8 @@ func dashboardHere(o *orchestrate.Orchestrator) error {
 		RecordingsServed: func() bool { return live.get().RecordingsServed() },
 		History:          func() ([]orchestrate.Trace, error) { return live.get().History() },
 		CommitsBetween:   func(repo, from, to string) ([]string, error) { return live.get().CommitsBetween(repo, from, to) },
+		StartClaude:      true,
+		ClaudeArgs:       claudeArgs,
 	})
 }
 

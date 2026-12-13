@@ -11,16 +11,17 @@ func newClaudeCommand() *cobra.Command {
 	var detach bool
 	cmd := &cobra.Command{
 		Use:   "claude [-- claude-args...]",
-		Short: "Open the project's Claude Code, below the dashboard",
-		Long: "Shows Claude Code in the pane below the dashboard, in the first window of the\n" +
-			"project's tmux session, opening the window and the pane if either is\n" +
-			"missing. Claude runs on this machine in the project folder: it edits the\n" +
+		Short: "Open the project's Claude Code, in the dashboard",
+		Long: "Shows the dashboard, in the first window of the project's tmux or Rex session,\n" +
+			"opening it if it is missing. The dashboard runs Claude Code in its Project\n" +
+			"box's Claude tab, which it opens on; c in the dashboard goes back to it.\n" +
+			"Claude runs on this machine in the project folder: it edits the\n" +
 			"code in repos/ directly, runs each repo's tools in its container with\n" +
 			"`neptuno exec <repo> -- <command>`, and has a subagent per repo in\n" +
 			".claude/agents for work inside one repo. .mcp.json gives it the repos' MCP\n" +
 			"servers, and .claude/settings.json lets it edit repos/ and run neptuno exec\n" +
 			"without asking.\n\n" +
-			"Arguments after -- go to claude when the pane starts.",
+			"Arguments after -- go to claude when the dashboard starts it.",
 		Example: "  neptuno claude\n" +
 			"  neptuno claude -- --continue",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -39,7 +40,7 @@ func newClaudeCommand() *cobra.Command {
 			return o.Claude(orchestrate.ClaudeOptions{Args: claudeArgs, Detach: detach})
 		},
 	}
-	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "select the pane without attaching to the session")
+	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "select the dashboard without attaching to the session")
 	cmd.AddCommand(&cobra.Command{
 		Use:   "sync",
 		Short: "Bring the repos' subagents and slash commands up to date",

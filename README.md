@@ -607,12 +607,10 @@ installed. Set `NEPTUNO_MUX=rex` (or `tmux`) to choose.
 
 In Rex, the session is called `neptuno-<project>` as in tmux, except that
 `neptuno` started from a Rex terminal takes over that terminal's session: the tab
-it runs in becomes the `neptuno` window, running the dashboard with Claude Code
-below it, and it adds the other windows there and remembers the session in `.neptuno/run/rex-session`, and
+it runs in becomes the `neptuno` window, running the dashboard, and it adds the other windows there and remembers the session in `.neptuno/run/rex-session`, and
 `neptuno down` closes its windows but leaves the session. (A project already
 running in a `neptuno-<project>` session stays there.) Its `neptuno`
-window runs the dashboard with Claude Code in a block labelled `claude` below
-it, and each repo gets a window with a block per process, labelled
+window runs the dashboard, and each repo gets a window with a block per process, labelled
 `<repo>/<process>`. Rex has no terminal client to attach with, so `neptuno`
 outside Rex starts the session and tells you to open it from Rex's session
 picker. Process panes start in `repos/<repo>`, so a pane you split off one opens
@@ -740,7 +738,7 @@ to a plain list.
 | `s` | stop them (`neptuno down`) |
 | `r` | restart a repo's processes |
 | `e` | switch a repo's env, then restart it if it is running |
-| `c` | move to Claude Code, in the pane below the dashboard |
+| `c` | move to Claude Code, in the Project box's Claude tab, and hand it the keyboard |
 | `g` | open lazygit in the repo's folder, `repos/<repo>`; quit it to come back |
 | `v` | open your `$EDITOR` (vim if unset) on the repo's folder, `repos/<repo>`; quit it to come back |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
@@ -792,13 +790,13 @@ Their output goes to the Project box's Logs tab and to every service's.
 `↓` goes back to the repos.
 
 The Project box's first tab, **Claude**, before Info, runs Claude Code inside
-the dashboard. `enter` on it starts `claude` in the project folder, in a
-terminal drawn in the right panel and sized to it, and hands it the keyboard:
-every key goes to Claude until `ctrl+]` gives the keyboard back to the
-dashboard. Claude keeps running in the tab while you work elsewhere in the
-dashboard, and `enter` on the tab returns to it. When it quits, `enter` starts
-a new one. It is separate from the Claude Code pane below the dashboard,
-which `c` still moves to.
+the dashboard, in the project folder, in a terminal drawn in the right panel
+and sized to it. The dashboard opens on it with Claude started and holding the
+keyboard: every key goes to Claude until `ctrl+]` gives the keyboard back to
+the dashboard. Claude keeps running in the tab while you work elsewhere in the
+dashboard, and `c` from anywhere, or `enter` on the tab, returns to it. When
+it quits, `enter` starts a new one. Without `claude` installed, the dashboard
+opens on the repos instead.
 
 ### Adding a repo
 
@@ -894,19 +892,18 @@ the same table once, for scripts and terminals without a TUI.
 
 ## Claude Code
 
-Claude Code runs on your machine, in the project folder, in the pane below
-the dashboard: the dashboard window opens it when [Claude
-Code](https://claude.com/claude-code) is installed. One session sees every
+Claude Code runs on your machine, in the project folder, inside the
+dashboard: the dashboard opens on its Project box's Claude tab, running Claude,
+when [Claude Code](https://claude.com/claude-code) is installed. One session sees every
 repo. It edits the code in `repos/` directly and runs each repo's own tools
 in that repo's container, so nothing about Claude lives in the images.
 
 ```sh
-neptuno claude                 # select the Claude pane, opening it (and the dashboard) if needed
-neptuno claude -- --continue   # arguments after -- go to claude when the pane starts
+neptuno claude                 # select the dashboard, opening it (and Claude in it) if needed
+neptuno claude -- --continue   # arguments after -- go to claude when the dashboard starts it
 ```
 
-`c` in the dashboard does the same. To talk to Claude without leaving the
-dashboard, use the Project box's Claude tab (see [The Project box](#the-project-box)).
+`c` in the dashboard goes back to Claude from anywhere (see [The Project box](#the-project-box)).
 
 ### Running a repo's tools: `neptuno exec`
 
@@ -1016,7 +1013,7 @@ server through Caddy, at `http://locke.localhost/_hyperdrive/mcp`, from
 `.mcp.json` in the project root; the repos' subagents get the same servers.
 The opt-in `playwright` service's browser is added the same way, with no
 declaration (see [Browser testing with Playwright](#browser-testing-with-playwright)).
-That covers Claude below the dashboard, in any terminal and in the Claude
+That covers Claude in the dashboard, in any terminal and in the Claude
 desktop app's Code tab. A repo's app that calls another repo's server from
 its container uses the compose address instead, `http://locke:3000/_hyperdrive/mcp`,
 since inside a container `locke.localhost` points back at that container.

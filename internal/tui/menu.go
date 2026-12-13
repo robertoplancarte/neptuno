@@ -103,7 +103,7 @@ func (m *dashboard) menuView() string {
 			b.WriteString("  " + it.label + "\n")
 		}
 	}
-	b.WriteString("\n" + labelStyle.Render("Claude Code below the dashboard already gets them from the project's .mcp.json.") + "\n")
+	b.WriteString("\n" + labelStyle.Render("Claude Code in the dashboard already gets them from the project's .mcp.json.") + "\n")
 	return b.String()
 }
 

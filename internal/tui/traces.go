@@ -272,7 +272,7 @@ func (m *dashboard) folderKey(it traceItem, key string) (tea.Cmd, bool) {
 		}
 		m.message = "that key works on repos, services, traces and recordings; enter opens or closes a folder"
 		return nil, true
-	case "u", "s", "e", "c", "m", "x":
+	case "u", "s", "e", "m", "x":
 		m.message = "that key works on repos and services; enter opens or closes a folder, r runs its tests again, d deletes it"
 		return nil, true
 	}
@@ -351,7 +351,7 @@ func (m *dashboard) traceKey(t orchestrate.Trace, key string) (tea.Cmd, bool) {
 		return nil, true
 	case "f":
 		return m.refresh(), true
-	case "u", "s", "e", "c", "m", " ", "x":
+	case "u", "s", "e", "m", " ", "x":
 		m.message = "that key works on repos and services; enter replays a trace, r runs it again, d deletes it"
 		return nil, true
 	}

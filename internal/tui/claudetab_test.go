@@ -64,11 +64,67 @@ func pump(t *testing.T, m *dashboard, cmd tea.Cmd, want string) tea.Cmd {
 	return nil
 }
 
+// fakeClaude stands in for claude: it prints its arguments and waits.
+func fakeClaude(t *testing.T) {
+	claudeCommand = func(args ...string) *exec.Cmd {
+		return exec.Command("sh", append([]string{"-c", `echo "fake claude args:$*"; read _`, "sh"}, args...)...)
+	}
+	t.Cleanup(func() { claudeCommand = defaultClaudeCommand })
+}
+
+func TestDashboardStartsOnClaude(t *testing.T) {
+	fakeClaude(t)
+	m := newDashboard(DashboardOptions{Project: "acme", Root: t.TempDir(), Status: dashboardRows,
+		StartClaude: true, ClaudeArgs: []string{"--continue"}})
+	m.Update(statusMsg(dashboardRows()))
+	if !m.onProject || m.tab != tabClaude {
+		t.Fatalf("starts on project %t, tab %d; want the Project box's Claude tab", m.onProject, m.tab)
+	}
+	_, cmd := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	if m.claudeTab == nil || !m.claudeHasKeys() {
+		t.Fatalf("Claude did not start with the keyboard: %v, message %q", m.claudeTab, m.message)
+	}
+	pump(t, m, cmd, "fake claude args:--continue")
+	if m.opts.ClaudeArgs != nil {
+		t.Errorf("the arguments stay for the next Claude: %q", m.opts.ClaudeArgs)
+	}
+	m.claudeTab.stop()
+
+	// Without claude, it opens on the Project box's neighbors as before.
+	claudeCommand = func(...string) *exec.Cmd { return exec.Command("no-such-claude-binary") }
+	m = newDashboard(DashboardOptions{Project: "acme", Status: dashboardRows, StartClaude: true})
+	m.Update(statusMsg(dashboardRows()))
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	if m.onProject || m.tab != tabInfo || m.claudeTab != nil {
+		t.Errorf("without claude: on project %t, tab %d, term %v", m.onProject, m.tab, m.claudeTab)
+	}
+}
+
+func TestClaudeKeyGoesToTheClaudeTab(t *testing.T) {
+	fakeClaude(t)
+	m := newTestDashboard()
+	m.opts.Root = t.TempDir()
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	key(m, "down") // docs, a host repo: c works on any row
+	cmd := key(m, "c")
+	if !m.onProject || m.tab != tabClaude || !m.claudeHasKeys() {
+		t.Fatalf("c: on project %t, tab %d, keys %t", m.onProject, m.tab, m.claudeHasKeys())
+	}
+	pump(t, m, cmd, "fake claude args:")
+	term := m.claudeTab
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlCloseBracket})
+	key(m, "down", "c")
+	if m.claudeTab != term || !m.claudeHasKeys() {
+		t.Error("c again did not return to the running Claude")
+	}
+	term.stop()
+}
+
 func TestClaudeTabRunsClaudeInThePanel(t *testing.T) {
-	claudeCommand = func() *exec.Cmd {
+	claudeCommand = func(...string) *exec.Cmd {
 		return exec.Command("sh", "-c", `printf 'fake claude in %s\n' "$PWD"; read line; printf 'you said %s\n' "$line"; read _`)
 	}
-	t.Cleanup(func() { claudeCommand = func() *exec.Cmd { return exec.Command("claude") } })
+	t.Cleanup(func() { claudeCommand = defaultClaudeCommand })
 
 	m := newTestDashboard()
 	m.opts.Root = t.TempDir()
@@ -124,8 +180,8 @@ func TestClaudeTabRunsClaudeInThePanel(t *testing.T) {
 }
 
 func TestClaudeTabWithoutClaude(t *testing.T) {
-	claudeCommand = func() *exec.Cmd { return exec.Command("no-such-claude-binary") }
-	t.Cleanup(func() { claudeCommand = func() *exec.Cmd { return exec.Command("claude") } })
+	claudeCommand = func(...string) *exec.Cmd { return exec.Command("no-such-claude-binary") }
+	t.Cleanup(func() { claudeCommand = defaultClaudeCommand })
 	m := newTestDashboard()
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
 	m.selectProject()

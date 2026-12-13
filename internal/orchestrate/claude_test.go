@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestClaudeOpensThePaneBelowTheDashboard(t *testing.T) {
+func TestClaudeOpensTheDashboardWithClaudeArgs(t *testing.T) {
 	t.Setenv("TMUX", "")
 	o, f := setup(t)
 
@@ -15,55 +15,31 @@ func TestClaudeOpensThePaneBelowTheDashboard(t *testing.T) {
 	}
 	root := o.Project.Root
 	want := []string{
-		"tmux new-session -d -s neptuno-acme -n neptuno -c " + root + " /bin/neptuno dashboard",
-		"tmux split-window -v -d -l 50% -t =neptuno-acme:neptuno -c " + root + " " + claudeCommand([]string{"--continue"}),
+		"tmux new-session -d -s neptuno-acme -n neptuno -c " + root + " /bin/neptuno dashboard -- --continue",
 		"tmux select-window -t =neptuno-acme:neptuno",
-		"tmux select-pane -t %9",
 		"attach: tmux attach-session -t =neptuno-acme",
 	}
 	if !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
 	}
-	if !strings.HasPrefix(claudeCommand(nil), claudeMark+"claude;") {
-		t.Errorf("claudeCommand(nil) = %q", claudeCommand(nil))
-	}
 }
 
-func TestClaudeSelectsTheOpenPane(t *testing.T) {
+func TestClaudeSelectsTheOpenDashboard(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
 	o, f := setup(t)
 	f.sessions, f.windows[DashboardWindow] = true, true
-	f.panes = "%1" + paneSep + "/bin/neptuno dashboard\n%4" + paneSep + claudeCommand(nil) + "\n"
+	var log strings.Builder
+	o.Log = &log
 
-	if err := o.Claude(ClaudeOptions{Detach: true}); err != nil {
+	if err := o.Claude(ClaudeOptions{Args: []string{"--continue"}, Detach: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"tmux select-window -t =neptuno-acme:neptuno",
-		"tmux select-pane -t %4",
-	}
+	want := []string{"tmux select-window -t =neptuno-acme:neptuno"}
 	if !reflect.DeepEqual(f.cmds, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
 	}
-}
-
-func TestClaudeReopensAClosedPane(t *testing.T) {
-	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
-	o, f := setup(t)
-	f.sessions, f.windows[DashboardWindow] = true, true
-	f.panes = "%1" + paneSep + "/bin/neptuno dashboard\n"
-
-	if err := o.Claude(ClaudeOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"tmux split-window -v -d -l 50% -t =neptuno-acme:neptuno -c " + o.Project.Root + " " + claudeCommand(nil),
-		"tmux select-window -t =neptuno-acme:neptuno",
-		"tmux select-pane -t %9",
-		"tmux switch-client -t =neptuno-acme",
-	}
-	if !reflect.DeepEqual(f.cmds, want) {
-		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(f.cmds, "\n"), strings.Join(want, "\n"))
+	if !strings.Contains(log.String(), "arguments for claude were not used") {
+		t.Errorf("log: %s", log.String())
 	}
 }
 

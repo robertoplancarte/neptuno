@@ -131,7 +131,7 @@ func TestActionsTabListsAndRunsActions(t *testing.T) {
 	}
 	view := m.View()
 	for _, want := range []string{"Actions for api", "Open api's window", "Start api", "Stop api", "Restart api's processes",
-		"Switch api's env (now local)", "Open Claude Code below the dashboard", "Add a repo", "choose action"} {
+		"Switch api's env (now local)", "Talk to Claude Code, in the Project box's Claude tab", "Add a repo", "choose action"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Actions tab missing %q:\n%s", want, view)
 		}

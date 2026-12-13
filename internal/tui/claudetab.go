@@ -26,7 +26,9 @@ import (
 const claudeRelease = "ctrl+]"
 
 // claudeCommand is what the Claude tab runs. Tests replace it.
-var claudeCommand = func() *exec.Cmd { return exec.Command("claude") }
+var claudeCommand = defaultClaudeCommand
+
+func defaultClaudeCommand(args ...string) *exec.Cmd { return exec.Command("claude", args...) }
 
 type (
 	// claudeOutputMsg says Claude's screen changed.
@@ -339,7 +341,10 @@ func (m *dashboard) startClaude(cols, rows int) tea.Cmd {
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	t, err := startClaudeTerm(claudeCommand(), dir, cols, rows)
+	// The arguments, such as --continue, are for the first Claude only.
+	args := m.opts.ClaudeArgs
+	m.opts.ClaudeArgs = nil
+	t, err := startClaudeTerm(claudeCommand(args...), dir, cols, rows)
 	if err != nil {
 		m.message = warnStyle.Render("start Claude Code failed: " + err.Error())
 		return nil
@@ -418,7 +423,7 @@ func (m *dashboard) claudePanel(width, height int) string {
 		"It gets the keyboard; "+keyStyle.Render(claudeRelease)+" gives it back to the dashboard,",
 		"and Claude keeps running in this tab until you quit it or the dashboard.",
 		"",
-		labelStyle.Render("c still moves to the Claude Code pane below the dashboard."),
+		labelStyle.Render("c from anywhere in the dashboard comes back here."),
 	), "\n")
 }
 

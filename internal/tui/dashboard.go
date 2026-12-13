@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -79,6 +78,11 @@ type DashboardOptions struct {
 	CommitsBetween func(repo, from, to string) ([]string, error)
 	// OpenURL opens a link in the browser. Nil uses open, or xdg-open.
 	OpenURL func(url string) error
+	// StartClaude opens the dashboard on the Project box's Claude tab,
+	// running Claude Code with the keyboard, when claude is installed.
+	StartClaude bool
+	// ClaudeArgs go to claude when the Claude tab starts it the first time.
+	ClaudeArgs []string
 }
 
 type (
@@ -114,6 +118,8 @@ type dashboard struct {
 	claudeTab   *claudeTerm
 	claudeFocus bool
 	claudeErr   error
+	// claudePending starts Claude once the window's size is known.
+	claudePending bool
 	// lastIn remembers the cursor in each left-hand list, by section, for
 	// tab.
 	now func() time.Time
@@ -200,7 +206,13 @@ func newDashboard(opts DashboardOptions) *dashboard {
 	if opts.Refresh == 0 {
 		opts.Refresh = 2 * time.Second
 	}
-	return &dashboard{opts: opts, selected: map[string]bool{}, now: time.Now, lastIn: map[int]int{}, collapsed: map[string]bool{}, actions: map[string]*action{}, logsSince: map[string]time.Time{}}
+	m := &dashboard{opts: opts, selected: map[string]bool{}, now: time.Now, lastIn: map[int]int{}, collapsed: map[string]bool{}, actions: map[string]*action{}, logsSince: map[string]time.Time{}}
+	if opts.StartClaude && claudeNote() == "" {
+		// Claude starts once the panel's size is known.
+		m.selectProject()
+		m.tab, m.claudePending = tabClaude, true
+	}
+	return m
 }
 
 // RunDashboard shows the interactive dashboard until the user quits.
@@ -275,7 +287,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// add one; the list stops being a stop once it has repos.
 		if m.hasRepos() {
 			m.onAddRepo = false
-		} else if first {
+		} else if first && !m.onProject {
 			m.onAddRepo = true
 		}
 		if m.focus != "" {
@@ -338,6 +350,10 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		if m.claudePending {
+			m.claudePending = false
+			return m, m.startClaude(m.claudeSize())
+		}
 		return m, nil
 	case claudeOutputMsg, claudeExitMsg:
 		return m, m.updateClaude(msg)
@@ -652,27 +668,13 @@ func switchEnvCommands(r orchestrate.ServiceStatus, config string) [][]string {
 	return cmds
 }
 
-// claude moves to the project's Claude Code, which runs on the host in the
-// pane below the dashboard: `neptuno claude --detach` opens the pane if it
-// was closed and selects it. Outside tmux there is no pane, so Claude runs
-// in this terminal until it exits.
+// claude moves to the project's Claude Code, in the Project box's Claude
+// tab, starting it if it isn't running, and hands it the keyboard.
 func (m *dashboard) claude() tea.Cmd {
-	const action = "open Claude Code"
-	if !m.insideMux() {
-		cmd := exec.Command("claude")
-		cmd.Dir = m.opts.Root
-		return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
-	}
-	run := m.execer()
-	return func() tea.Msg {
-		out, err := run(m.opts.Neptuno, "claude", "--detach")
-		if err != nil {
-			if msg := strings.TrimSpace(out); msg != "" {
-				err = fmt.Errorf("%w: %s", err, lastLine(msg))
-			}
-		}
-		return doneMsg{action, err}
-	}
+	m.confirm, m.search = "", nil
+	m.selectProject()
+	m.tab = tabClaude
+	return m.startClaude(m.claudeSize())
 }
 
 // foreground runs an interactive neptuno command with the terminal,
@@ -686,15 +688,6 @@ func (m *dashboard) foreground(action string, args ...string) tea.Cmd {
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Dir = m.opts.Root
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
-}
-
-// insideMux reports whether the dashboard runs inside its session's
-// multiplexer.
-func (m *dashboard) insideMux() bool {
-	if m.opts.Mux != nil {
-		return m.opts.Mux.Inside()
-	}
-	return os.Getenv("TMUX") != ""
 }
 
 // open shows a repo's window: it switches to it inside the multiplexer, or

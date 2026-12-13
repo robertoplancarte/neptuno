@@ -241,21 +241,6 @@ func (r rexMux) NewDashboardWindow(command string) error {
 	return r.run("window", "new", DashboardWindow, "-s", session, "-c", root, "--focus=false", "--", "sh", "-c", command)
 }
 
-// claudeBlock labels the Claude Code block below the dashboard.
-const claudeBlock = "claude"
-
-func (r rexMux) SplitClaude(command string, percent int) error {
-	return r.run("split", "-s", r.session(), "-w", DashboardWindow, "--split", "below", "--ratio", fmt.Sprint(percent),
-		"--focus=false", "--label", claudeBlock, "-c", r.o.Project.Root, "--", "sh", "-c", command)
-}
-
-func (r rexMux) ClaudePane() string {
-	if r.check("block", "inspect", "-s", r.session(), claudeBlock) {
-		return claudeBlock
-	}
-	return ""
-}
-
 func (r rexMux) Select(window, pane string) error {
 	err := r.run("window", "focus", "-s", r.session(), window)
 	if pane != "" {
