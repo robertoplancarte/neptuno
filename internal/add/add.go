@@ -312,6 +312,10 @@ func (a *Adder) backfillSharedEnv(services []string) error {
 		var more []string
 		more, err = scaffold.UpgradeS3(a.Project.Root)
 		log = append(log, more...)
+		if err == nil {
+			more, err = scaffold.UpgradeS3Users(a.Project.Root)
+			log = append(log, more...)
+		}
 	}
 	for _, l := range log {
 		fmt.Fprintf(a.Log, "  %s\n", l)

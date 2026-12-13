@@ -351,13 +351,15 @@ PGPASSWORD=postgres
 		Description: "SeaweedFS, S3-compatible object storage",
 		Address:     S3Endpoint,
 		Hosts:       []string{"localhost:8333", "http://s3.localhost"},
+		// SeaweedFS reads its users from S3ConfigPath; see S3Config.
 		Compose: `s3:
   image: chrislusf/seaweedfs
-  command: server -s3 -dir=/data
+  command: ` + s3Command + `
   ports: ["8333:8333"]
-  volumes: ["s3:/data"]
+  volumes: ["s3:/data", "` + s3ConfigMount + `"]
 `,
 		Volumes: []string{"s3"},
+		Files:   map[string]string{S3ConfigPath: S3Config},
 		Site:    "http://s3.localhost {\n\treverse_proxy s3:8333\n}",
 		// Not http://s3:8333: SDKs sign presigned URLs for the endpoint's
 		// host, and browsers can't reach that one. See S3Host.
