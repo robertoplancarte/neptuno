@@ -48,7 +48,7 @@ func TestFirstRunDoctor(t *testing.T) {
 	var shown []tui.DoctorOptions
 	runDoctorMenu = func(opts tui.DoctorOptions) (tui.DoctorChoice, error) {
 		shown = append(shown, opts)
-		return tui.DoctorChoice{Install: []string{"difi"}, Settings: []string{"word-diff", "numstat"}}, nil
+		return tui.DoctorChoice{Install: []string{"lazygit"}, Settings: []string{"word-diff", "numstat"}}, nil
 	}
 
 	root := NewRootCommand()
@@ -83,7 +83,7 @@ func TestFirstRunDoctor(t *testing.T) {
 	if strings.Join(on, ",") != "word-diff,ignore-whitespace,numstat,divergence,expand-panel,no-tips" {
 		t.Errorf("a new lazygit config preselects %v, want the recommended settings", on)
 	}
-	if strings.Join(*installs, ";") != "brew install difi" {
+	if strings.Join(*installs, ";") != "brew install lazygit" {
 		t.Errorf("installs = %v", *installs)
 	}
 	b, err := os.ReadFile(lgConfig)
@@ -126,7 +126,7 @@ func TestDoctorReport(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ok       git", "missing  difi: brew install difi", "off      word diffs"} {
+	for _, want := range []string{"ok       git", "missing  lazygit: brew install lazygit", "off      word diffs"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, out.String())
 		}

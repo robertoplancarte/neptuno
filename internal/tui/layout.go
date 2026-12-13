@@ -18,22 +18,22 @@ const (
 	tabInfo = iota
 	tabEnv
 	tabLogs
-	tabDifi
+	tabLazygit
 	tabActions
 	// tabClaude runs Claude Code in the panel. Only the Project box has it,
 	// first, before Info.
 	tabClaude
 )
 
-var tabNames = []string{"Info", "Env", "Logs", "Difi", "Actions", "Claude"}
+var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions", "Claude"}
 
 // tabOrder is the right panel's tabs, left to right, for the box under the
 // cursor.
 func (m *dashboard) tabOrder() []int {
 	if m.onProject {
-		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabDifi, tabActions}
+		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabActions}
 	}
-	return []int{tabInfo, tabEnv, tabLogs, tabDifi, tabActions}
+	return []int{tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
 }
 
 // nextTab moves to the tab step places along, wrapping around.
@@ -74,7 +74,7 @@ func (m *dashboard) panelKey() string {
 		return fmt.Sprintf("volume:%s:%t", v.Name, v.Exists)
 	}
 	r, ok := m.current()
-	if !ok || m.tab == tabInfo || m.tab == tabDifi || m.tab == tabActions || m.tab == tabClaude {
+	if !ok || m.tab == tabInfo || m.tab == tabLazygit || m.tab == tabActions || m.tab == tabClaude {
 		return ""
 	}
 	if m.tab == tabLogs {
@@ -437,8 +437,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = "compose.yml has no services yet; press n to add a repo."
 	case m.tab == tabInfo:
 		text = m.details(r)
-	case m.tab == tabDifi:
-		text = m.difiText(r)
+	case m.tab == tabLazygit:
+		text = m.lazygitText(r)
 	case m.panel.key != m.panelKey():
 		text = labelStyle.Render("Loading…")
 		if m.tab == tabLogs {
@@ -473,11 +473,11 @@ func (m *dashboard) rightLines(height, width int) []string {
 
 func (m *dashboard) keyBar(width int) string {
 	keys := [][2]string{{"enter", "open"}, {"u", "up"}, {"s", "stop"}, {"r", "restart"}, {"b", "rebuild"}, {"e", "env"},
-		{"c", "claude"}, {"g", "difi"}, {"v", "editor"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
+		{"c", "claude"}, {"g", "lazygit"}, {"v", "editor"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
 	if m.tab == tabActions {
 		keys[0] = [2]string{"enter", "choose action"}
-	} else if r, ok := m.current(); ok && r.Repo && m.tab == tabDifi && !m.onAddRepo {
-		keys[0] = [2]string{"enter", "difi"}
+	} else if r, ok := m.current(); ok && r.Repo && m.tab == tabLazygit && !m.onAddRepo {
+		keys[0] = [2]string{"enter", "lazygit"}
 	} else if m.onAddRepo {
 		keys = [][2]string{{"enter", "add a repo"}, {"↓ →", "services"}, {"[ ]", "tab"}, {"c", "claude"}, {"f", "refresh"}, {"q", "quit"}}
 	}

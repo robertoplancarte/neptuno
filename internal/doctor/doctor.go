@@ -54,12 +54,7 @@ var Tools = []Tool{
 		Manual: "curl -fsSL https://claude.ai/install.sh | bash",
 	},
 	{
-		Name: "difi", Description: "reviews a repo's changes from the Difi tab",
-		Commands: []string{"difi"}, Brew: []string{"difi"},
-		Manual: "go install github.com/xguot/difi/cmd/difi@latest",
-	},
-	{
-		Name: "lazygit", Description: "a terminal UI for git: stage, commit, branch, rebase",
+		Name: "lazygit", Description: "git in the dashboard's Lazygit tab: stage, commit, branch",
 		Commands: []string{"lazygit"}, Brew: []string{"lazygit"},
 		Manual: "see https://github.com/jesseduffield/lazygit#installation",
 	},

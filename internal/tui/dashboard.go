@@ -387,8 +387,9 @@ func (m *dashboard) moved(cursor, tab int, onAdd, onProject bool, cmd tea.Cmd) t
 	if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
 		m.search = nil
 	}
-	// The Claude tab belongs to the Project box.
-	if m.tab == tabClaude && !m.onProject {
+	// The Claude tab belongs to the Project box, and the Lazygit tab to
+	// repos and services.
+	if m.tab == tabClaude && !m.onProject || m.tab == tabLazygit && m.onProject {
 		m.tab = tabInfo
 	}
 	if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
@@ -608,7 +609,7 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		return m, m.claude()
 	case "g":
 		if ok {
-			return m, m.difi(row)
+			return m, m.lazygit(row)
 		}
 	case "v":
 		if ok {
@@ -619,8 +620,8 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		case m.onAddRepo:
 			m.openAddForm()
 		case !ok:
-		case m.tab == tabDifi:
-			return m, m.difi(row)
+		case m.tab == tabLazygit:
+			return m, m.lazygit(row)
 		case !row.Repo:
 			m.message = row.Name + " is a container; it has no window"
 		case !row.Window:
