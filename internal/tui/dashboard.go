@@ -553,6 +553,10 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		if ok {
 			return m, m.lazygit(row)
 		}
+	case "v":
+		if ok {
+			return m, m.editor(row)
+		}
 	case "enter":
 		switch {
 		case m.onAddRepo:

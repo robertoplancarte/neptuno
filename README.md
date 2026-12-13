@@ -742,6 +742,7 @@ to a plain list.
 | `e` | switch a repo's env, then restart it if it is running |
 | `c` | move to Claude Code, in the pane below the dashboard |
 | `g` | open lazygit in the repo's folder, `repos/<repo>`; quit it to come back |
+| `v` | open your `$EDITOR` (vim if unset) on the repo's folder, `repos/<repo>`; quit it to come back |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
 | `n` | add a repo (see below) |
 | `/` | search the focused list, as in vim (see below) |
