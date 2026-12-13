@@ -786,10 +786,19 @@ dashboard stays up:
 | `s` | stop every repo's processes and every container, after you confirm with `y` (`neptuno down` naming each one, so the session and the dashboard stay; containers are stopped, not removed) |
 | `r` | restart every running repo's processes |
 | `m` | write `.mcp.json` for Claude Code (`neptuno mcp sync`) |
-| `enter` | open the project's Actions tab |
+| `enter` | open the project's Actions tab, or on the Claude tab, talk to Claude |
 
 Their output goes to the Project box's Logs tab and to every service's.
 `↓` goes back to the repos.
+
+The Project box's first tab, **Claude**, before Info, runs Claude Code inside
+the dashboard. `enter` on it starts `claude` in the project folder, in a
+terminal drawn in the right panel and sized to it, and hands it the keyboard:
+every key goes to Claude until `ctrl+]` gives the keyboard back to the
+dashboard. Claude keeps running in the tab while you work elsewhere in the
+dashboard, and `enter` on the tab returns to it. When it quits, `enter` starts
+a new one. It is separate from the Claude Code pane below the dashboard,
+which `c` still moves to.
 
 ### Adding a repo
 
@@ -896,7 +905,8 @@ neptuno claude                 # select the Claude pane, opening it (and the das
 neptuno claude -- --continue   # arguments after -- go to claude when the pane starts
 ```
 
-`c` in the dashboard does the same.
+`c` in the dashboard does the same. To talk to Claude without leaving the
+dashboard, use the Project box's Claude tab (see [The Project box](#the-project-box)).
 
 ### Running a repo's tools: `neptuno exec`
 

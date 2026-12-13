@@ -119,6 +119,9 @@ func (m *dashboard) projectKey(key string) (tea.Cmd, bool) {
 		if m.tab == tabActions {
 			return nil, false
 		}
+		if m.tab == tabClaude {
+			return m.startClaude(m.claudeSize()), true
+		}
 		m.tab = tabActions
 		m.actionsFocus, m.actionCursor = true, 0
 		return nil, true

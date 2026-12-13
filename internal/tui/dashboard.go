@@ -109,6 +109,11 @@ type dashboard struct {
 	tab    int
 	scroll int
 	panel  panelMsg
+	// claudeTab is Claude Code in the Project box's Claude tab, once started;
+	// claudeFocus says it has the keyboard, and claudeErr how it exited.
+	claudeTab   *claudeTerm
+	claudeFocus bool
+	claudeErr   error
 	// lastIn remembers the cursor in each left-hand list, by section, for
 	// tab.
 	now func() time.Time
@@ -334,7 +339,13 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	case claudeOutputMsg, claudeExitMsg:
+		return m, m.updateClaude(msg)
 	case tea.KeyMsg:
+		if m.claudeHasKeys() {
+			return m, m.claudeKeyMsg(msg)
+		}
+		m.claudeFocus = false
 		cursor, tab, onAdd, onProject := m.cursor, m.tab, m.onAddRepo, m.onProject
 		var model tea.Model = m
 		var cmd tea.Cmd
@@ -347,6 +358,10 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A search belongs to its list: moving to another one drops it.
 		if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
 			m.search = nil
+		}
+		// The Claude tab belongs to the Project box.
+		if m.tab == tabClaude && !m.onProject {
+			m.tab = tabInfo
 		}
 		if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
 			m.scroll = 0
@@ -483,9 +498,9 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 	case "shift+tab", "left", "h":
 		m.jumpSection(-1)
 	case "]":
-		m.tab = (m.tab + 1) % len(tabNames)
+		m.nextTab(1)
 	case "[":
-		m.tab = (m.tab + len(tabNames) - 1) % len(tabNames)
+		m.nextTab(-1)
 	case "pgup", "ctrl+u", "pgdown", "ctrl+d":
 		// Logs scroll back from the end; the other tabs scroll down.
 		step := 10

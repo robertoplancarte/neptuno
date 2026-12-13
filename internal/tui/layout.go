@@ -20,9 +20,37 @@ const (
 	tabLogs
 	tabLazygit
 	tabActions
+	// tabClaude runs Claude Code in the panel. Only the Project box has it,
+	// first, before Info.
+	tabClaude
 )
 
-var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions"}
+var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions", "Claude"}
+
+// tabOrder is the right panel's tabs, left to right, for the box under the
+// cursor.
+func (m *dashboard) tabOrder() []int {
+	if m.onProject {
+		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
+	}
+	return []int{tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
+}
+
+// nextTab moves to the tab step places along, wrapping around.
+func (m *dashboard) nextTab(step int) {
+	order := m.tabOrder()
+	i := slices.Index(order, m.tab)
+	if i < 0 {
+		i = 0
+	}
+	m.tab = order[(i+step+len(order))%len(order)]
+}
+
+// panelWidths splits the screen between the lists and the right panel.
+func panelWidths(width int) (leftW, rightW int) {
+	leftW = min(max(width*2/5, 36), 64)
+	return leftW, width - leftW
+}
 
 var (
 	focusColor   = lipgloss.Color("2")
@@ -46,7 +74,7 @@ func (m *dashboard) panelKey() string {
 		return fmt.Sprintf("volume:%s:%t", v.Name, v.Exists)
 	}
 	r, ok := m.current()
-	if !ok || m.tab == tabInfo || m.tab == tabLazygit || m.tab == tabActions {
+	if !ok || m.tab == tabInfo || m.tab == tabLazygit || m.tab == tabActions || m.tab == tabClaude {
 		return ""
 	}
 	if m.tab == tabLogs {
@@ -141,8 +169,7 @@ var addRepoHelp = strings.Join([]string{
 // keys along the bottom.
 func (m *dashboard) layoutView() string {
 	width, height := m.width, m.height
-	leftW := min(max(width*2/5, 36), 64)
-	rightW := width - leftW
+	leftW, rightW := panelWidths(width)
 	bodyH := height - 1
 
 	var repos, svcs []int
@@ -341,7 +368,11 @@ func (m *dashboard) listCells(r orchestrate.ServiceStatus) []string {
 
 func (m *dashboard) tabTitle() string {
 	var parts []string
-	for i, name := range tabNames {
+	for _, i := range m.tabOrder() {
+		name := tabNames[i]
+		if i == tabClaude && m.claudeHasKeys() {
+			name += " (" + claudeRelease + " to leave)"
+		}
 		if i == m.tab {
 			parts = append(parts, tabActive.Render(name))
 		} else {
@@ -360,6 +391,17 @@ func (m *dashboard) rightLines(height, width int) []string {
 	tr, onTrace := m.currentTrace()
 	folder, onFolder := m.currentTraceFolder()
 	switch {
+	case m.onProject && m.tab == tabClaude && m.form == nil && m.menu == nil:
+		if m.claudeTab != nil && !m.claudeTab.exited() {
+			// Claude's screen is already the panel's size.
+			m.scroll = 0
+			lines := strings.Split(m.claudePanel(width, height), "\n")
+			for i, l := range lines {
+				lines[i] = ansi.Truncate(l, width, "")
+			}
+			return lines
+		}
+		text = m.claudePanel(width, height)
 	case m.form != nil:
 		text = m.formView()
 	case m.envs != nil:
@@ -437,6 +479,12 @@ func (m *dashboard) keyBar(width int) string {
 			{"c", "claude"}, {"n", "add repo"}, {"↓", "repos"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
+		}
+		if m.tab == tabClaude {
+			keys[0] = [2]string{"enter", "talk to Claude"}
+		}
+		if m.claudeHasKeys() {
+			keys = [][2]string{{claudeRelease, "back to the dashboard"}, {"other keys", "go to Claude Code"}}
 		}
 		if m.confirm == projectAction {
 			keys = [][2]string{{"y", "stop everything"}, {"any other key", "cancels"}}
