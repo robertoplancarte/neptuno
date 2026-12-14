@@ -124,6 +124,10 @@ func ParseSweep(out string) []string {
 type ExecOptions struct {
 	// Service is the compose service to run in.
 	Service string
+	// Dir is the project's root, where compose runs, so it reads the
+	// project's compose.yml and not a compose file in a repo's own folder.
+	// Empty runs compose in the current directory.
+	Dir string
 	// Process is the Procfile line's name.
 	Process string
 	// Script is the shell script to run, from procfile.ContainerScript.
@@ -174,6 +178,7 @@ func Exec(opts ExecOptions) int {
 	// The watchdog gets its own process group, so the signals sent to the
 	// line's group reach it only through the pipe, in order.
 	watch := exec.Command(docker, append(append(append(slices.Clone(composeArgs), "exec", "-T"), env...), opts.Service, "sh", "-c", WatchScript)...)
+	watch.Dir = opts.Dir
 	watch.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	pipe, err := watch.StdinPipe()
 	var watchDone chan struct{}
@@ -193,6 +198,7 @@ func Exec(opts ExecOptions) int {
 	watchArgs := watch.Args[1:]
 	oneShot := func(input string) {
 		c := exec.Command(docker, watchArgs...)
+		c.Dir = opts.Dir
 		c.Stdin = strings.NewReader(input)
 		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		_ = c.Run()
@@ -238,6 +244,7 @@ func Exec(opts ExecOptions) int {
 	}
 
 	main := exec.Command(docker, append(append(append(slices.Clone(composeArgs), "exec"), env...), opts.Service, "sh", "-c", opts.Script)...)
+	main.Dir = opts.Dir
 	main.Stdin, main.Stdout, main.Stderr = opts.Stdin, opts.Stdout, opts.Stderr
 	if err := main.Start(); err != nil {
 		fmt.Fprintf(opts.Stderr, "neptuno: %v\n", err)
