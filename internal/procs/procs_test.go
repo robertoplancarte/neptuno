@@ -1,6 +1,7 @@
 package procs
 
 import (
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -192,6 +193,44 @@ func TestExecPassesExitStatus(t *testing.T) {
 
 // TestSweep starts processes under two runs and an unrecorded one, and
 // checks that the sweep stops only those of the other run.
+// TestExecRunsComposeInDir checks that every compose command Exec starts
+// runs in Dir, the project's root, and not in the current directory, where
+// a repo's own compose file would shadow the project's.
+func TestExecRunsComposeInDir(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	docker := filepath.Join(bin, "docker")
+	log := filepath.Join(bin, "dirs")
+	script := "#!/bin/sh\npwd -P >> " + log + "\nshift 2\nif [ \"$1\" = -T ]; then cat >/dev/null; fi\nexit 0\n"
+	if err := os.WriteFile(docker, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code := Exec(ExecOptions{
+		Docker: docker, Dir: dir, Service: "api", Process: "web", Run: "r1",
+		Script: "true", Stdout: io.Discard, Stderr: io.Discard,
+		Signals: make(chan os.Signal), WatchdogTimeout: 5 * time.Second,
+	})
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0", code)
+	}
+	want, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(string(b))
+	if len(lines) < 2 {
+		t.Fatalf("compose ran %d times, want the command and its watchdog: %q", len(lines), b)
+	}
+	for _, got := range lines {
+		if got != want {
+			t.Errorf("compose ran in %s, want %s", got, want)
+		}
+	}
+}
+
 func TestSweep(t *testing.T) {
 	docker, shm := fakeDocker(t)
 	start := func(run, proc, command string) *exec.Cmd {
