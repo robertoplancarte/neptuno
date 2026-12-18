@@ -71,10 +71,61 @@ func (m *dashboard) lazygit(r orchestrate.ServiceStatus) tea.Cmd {
 		m.message = note
 		return nil
 	}
+	return runLazygit(m.repoDir(r.Name), "lazygit in "+r.Name)
+}
+
+// runLazygit runs lazygit in dir with the terminal, reporting as action.
+func runLazygit(dir, action string) tea.Cmd {
 	cmd := exec.Command("lazygit")
-	cmd.Dir = m.repoDir(r.Name)
-	action := "lazygit in " + r.Name
+	cmd.Dir = dir
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return doneMsg{action, err} })
+}
+
+// projectDir is the project folder, where the project's own checkout is.
+func (m *dashboard) projectDir() string {
+	if m.opts.Root != "" {
+		return m.opts.Root
+	}
+	dir, _ := os.Getwd()
+	return dir
+}
+
+// projectLazygitNote says why lazygit can't open in the project folder now;
+// empty means it can.
+func (m *dashboard) projectLazygitNote() string {
+	if _, err := os.Stat(filepath.Join(m.projectDir(), ".git")); err != nil {
+		return "the project folder is not a git checkout; run git init there"
+	}
+	if _, err := lookPath("lazygit"); err != nil {
+		return "lazygit is not installed; brew install lazygit"
+	}
+	return ""
+}
+
+// projectLazygit runs lazygit in the project folder, where the repos show
+// as submodules, coming back to the dashboard when it quits.
+func (m *dashboard) projectLazygit() tea.Cmd {
+	if note := m.projectLazygitNote(); note != "" {
+		m.message = note
+		return nil
+	}
+	return runLazygit(m.projectDir(), "lazygit in the project")
+}
+
+// projectLazygitText is the Project box's Lazygit tab.
+func (m *dashboard) projectLazygitText() string {
+	lines := []string{nameStyle.Render(m.opts.Project), ""}
+	lines = append(lines, labelStyle.Render(padRight("Folder", 11))+m.projectDir(), "")
+	if note := m.projectLazygitNote(); note != "" {
+		return strings.Join(append(lines, warnStyle.Render(note)), "\n")
+	}
+	return strings.Join(append(lines,
+		"Press "+keyStyle.Render("enter")+" here, or "+keyStyle.Render("g")+" on any Project tab,",
+		"to open lazygit in the project folder, where the repos are submodules.",
+		labelStyle.Render("It runs on the host and takes this pane; quit it with q to come back here."),
+		"",
+		labelStyle.Render("A repo's own Lazygit tab opens lazygit in repos/<repo>."),
+	), "\n")
 }
 
 func padRight(s string, n int) string {

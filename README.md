@@ -890,7 +890,8 @@ dashboard stays up:
 | `s` | stop every repo's processes and every container, after you confirm with `y` (`neptuno down` naming each one, so the session and the dashboard stay; containers are stopped, not removed) |
 | `r` | restart every running repo's processes |
 | `m` | write `.mcp.json` for Claude Code (`neptuno mcp sync`) |
-| `enter` | open the project's Actions tab, or on the Claude tab, talk to Claude |
+| `g` | open lazygit in the project folder, where the repos are submodules; quit it to come back |
+| `enter` | open the project's Actions tab, or on the Claude tab, talk to Claude, or on the Lazygit tab, open lazygit |
 
 Their output goes to the Project box's Logs tab and to every service's.
 `↓` goes back to the repos.
@@ -903,6 +904,11 @@ back to the dashboard (so `esc` doesn't reach Claude). Claude keeps running in t
 dashboard, and `c` from anywhere, or `enter` on the tab, returns to it. When
 it quits, `enter` starts a new one. Without `claude` installed, the dashboard
 opens on the repos instead.
+
+The Project box has a **Lazygit** tab too, for the project's own checkout:
+`enter` there, or `g` from any of its tabs, runs lazygit in the project folder
+on the host, with the repos as its submodules, and quitting it with `q` comes
+back. A repo's Lazygit tab still opens lazygit in `repos/<repo>`.
 
 The mouse works too. A click on a row, a box or a tab goes there, and the
 wheel moves through a list or scrolls the right panel. A click anywhere

@@ -122,10 +122,15 @@ func (m *dashboard) projectKey(key string) (tea.Cmd, bool) {
 		if m.tab == tabClaude {
 			return m.startClaude(m.claudeSize()), true
 		}
+		if m.tab == tabLazygit {
+			return m.projectLazygit(), true
+		}
 		m.tab = tabActions
 		m.actionsFocus, m.actionCursor = true, 0
 		return nil, true
-	case "e", "g", "v", "b", " ", "x", "a":
+	case "g":
+		return m.projectLazygit(), true
+	case "e", "v", "b", " ", "x", "a":
 		m.message = "that key works on a repo or service; move down to one, or press enter for the project's actions"
 		return nil, true
 	}
@@ -169,6 +174,7 @@ func (m *dashboard) projectActions() []menuAction {
 	}
 	add("m", "Write .mcp.json for Claude Code (neptuno mcp sync)", note)
 	add("c", "Talk to Claude Code, in the Project box's Claude tab", "")
+	add("g", "Open lazygit in the project folder", m.projectLazygitNote())
 	add("n", "Add a repo", "")
 	add("f", "Refresh and check the MCP servers again", "")
 	return list

@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -150,18 +153,59 @@ func TestProjectPanelListsMCPServers(t *testing.T) {
 	}
 }
 
-func TestProjectBoxHasNoLazygitTab(t *testing.T) {
+func TestProjectBoxLazygitTab(t *testing.T) {
+	root := t.TempDir()
+	found := true
+	lookPath = func(string) (string, error) {
+		if found {
+			return "/usr/bin/lazygit", nil
+		}
+		return "", errors.New("not found")
+	}
+	t.Cleanup(func() { lookPath = defaultLookPath })
+
 	m := newTestDashboard()
+	m.opts.Root = root
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	// A repo's Lazygit tab stays on Lazygit, the project's, going up.
 	m.tab = tabLazygit
 	key(m, "k")
 	if !m.onProject {
 		t.Fatal("k from the first repo did not go to the Project box")
 	}
-	if slices.Contains(m.tabOrder(), tabLazygit) || m.tab != tabInfo {
-		t.Errorf("Project box tabs %v, on tab %d; want no Lazygit tab, on Info", m.tabOrder(), m.tab)
+	if !slices.Contains(m.tabOrder(), tabLazygit) || m.tab != tabLazygit {
+		t.Fatalf("Project box tabs %v, on tab %d; want its Lazygit tab", m.tabOrder(), m.tab)
 	}
-	if strings.Contains(m.View(), "Lazygit") {
-		t.Errorf("Project box shows a Lazygit tab:\n%s", m.View())
+
+	// Not a git checkout yet: the tab, enter and g say so.
+	if view := m.View(); !strings.Contains(view, "not a git checkout") {
+		t.Errorf("without .git:\n%s", view)
+	}
+	if cmd := key(m, "g"); cmd != nil || !strings.Contains(m.message, "not a git checkout") {
+		t.Errorf("g without .git: cmd %v, message %q", cmd != nil, m.message)
+	}
+
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m.message = ""
+	if view := m.View(); !strings.Contains(view, "to open lazygit in the project folder") || !strings.Contains(view, "enter lazygit") {
+		t.Errorf("Lazygit tab:\n%s", view)
+	}
+	if cmd := key(m, "enter"); cmd == nil || m.message != "" {
+		t.Errorf("enter on the Lazygit tab: cmd %v, message %q", cmd != nil, m.message)
+	}
+	// g opens it from the Project box's other tabs too.
+	m.tab = tabInfo
+	if cmd := key(m, "g"); cmd == nil || m.message != "" {
+		t.Errorf("g on the Info tab: cmd %v, message %q", cmd != nil, m.message)
+	}
+	if !slices.ContainsFunc(m.projectActions(), func(a menuAction) bool { return a.key == "g" && a.note == "" }) {
+		t.Errorf("project actions lack lazygit: %+v", m.projectActions())
+	}
+
+	found = false
+	if text := m.projectLazygitText(); !strings.Contains(text, "brew install lazygit") {
+		t.Errorf("without lazygit:\n%s", text)
 	}
 }
