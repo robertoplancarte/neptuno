@@ -342,10 +342,7 @@ func (m *dashboard) startClaude(cols, rows int) tea.Cmd {
 		m.message = note
 		return nil
 	}
-	dir := m.opts.Root
-	if dir == "" {
-		dir, _ = os.Getwd()
-	}
+	dir := m.projectDir()
 	// The arguments, such as --continue, are for the first Claude only.
 	args := m.opts.ClaudeArgs
 	m.opts.ClaudeArgs = nil

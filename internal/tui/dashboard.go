@@ -387,9 +387,8 @@ func (m *dashboard) moved(cursor, tab int, onAdd, onProject bool, cmd tea.Cmd) t
 	if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
 		m.search = nil
 	}
-	// The Claude tab belongs to the Project box, and the Lazygit tab to
-	// repos and services.
-	if m.tab == tabClaude && !m.onProject || m.tab == tabLazygit && m.onProject {
+	// The Claude tab belongs to the Project box.
+	if m.tab == tabClaude && !m.onProject {
 		m.tab = tabInfo
 	}
 	if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {

@@ -31,7 +31,7 @@ var tabNames = []string{"Info", "Env", "Logs", "Lazygit", "Actions", "Claude"}
 // cursor.
 func (m *dashboard) tabOrder() []int {
 	if m.onProject {
-		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabActions}
+		return []int{tabClaude, tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
 	}
 	return []int{tabInfo, tabEnv, tabLogs, tabLazygit, tabActions}
 }
@@ -427,6 +427,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.folderPanel(folder, width)
 	case m.onProject && m.tab == tabInfo:
 		text = m.projectPanel()
+	case m.onProject && m.tab == tabLazygit:
+		text = m.projectLazygitText()
 	case m.onProject && m.tab == tabLogs:
 		text = m.logsPanel(projectAction, labelStyle.Render("No project-wide action yet: u, s and r here act on every repo and service."))
 	case m.onProject:
@@ -483,9 +485,12 @@ func (m *dashboard) keyBar(width int) string {
 	}
 	if m.onProject {
 		keys = [][2]string{{"enter", "project actions"}, {"u", "up all"}, {"s", "stop all"}, {"r", "restart repos"}, {"m", "mcp sync"},
-			{"c", "claude"}, {"n", "add repo"}, {"↓", "repos"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+			{"c", "claude"}, {"g", "lazygit"}, {"n", "add repo"}, {"↓", "repos"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
 			keys[0] = [2]string{"enter", "choose action"}
+		}
+		if m.tab == tabLazygit {
+			keys[0] = [2]string{"enter", "lazygit"}
 		}
 		if m.tab == tabClaude {
 			keys[0] = [2]string{"enter", "talk to Claude"}
