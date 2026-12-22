@@ -200,7 +200,7 @@ func planS3Upgrade(root string) (s3Plan, error) {
 			plan.files = append(plan.files, s3File{rel, "the bucket setup reaches " + S3Host,
 				[]byte(strings.Replace(text, oldS3EntrypointBlock, S3EntrypointBlock, 1))})
 		case strings.Contains(text, `curl -s -o /dev/null -w '%{http_code}' -X PUT "$AWS_ENDPOINT/$S3_BUCKET"`):
-			plan.notes = append(plan.notes, "note    "+filepath.ToSlash(rel)+" creates its bucket with curl, which can't reach "+S3Host+"; see the Object storage section of Neptuno's README")
+			plan.notes = append(plan.notes, "note    "+filepath.ToSlash(rel)+" creates its bucket with curl, which can't reach "+S3Host+"; see Object storage in docs/projects.md in Neptuno's repo")
 		}
 	}
 	return plan, nil

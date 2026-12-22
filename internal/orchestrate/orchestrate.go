@@ -315,7 +315,7 @@ func (o *Orchestrator) warnNoInit(repo string) {
 func (o *Orchestrator) warnIfEmpty(repo string) {
 	entries, err := os.ReadDir(o.Project.Path("repos", repo))
 	if err == nil && len(entries) == 0 {
-		fmt.Fprintf(o.Log, "warning: repos/%s is empty; run `neptuno sync` or `git submodule update --init`\n", repo)
+		fmt.Fprintf(o.Log, "warning: repos/%s is empty; run `git submodule update --init`\n", repo)
 	}
 }
 
