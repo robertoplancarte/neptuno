@@ -763,7 +763,7 @@ func (m *dashboard) compactView() string {
 	} else if m.onAddRepo {
 		b.WriteString("\n" + addRepoHelp + "\n")
 	} else if r, ok := m.current(); ok {
-		b.WriteString("\n" + m.details(r))
+		b.WriteString("\n" + m.details(r, m.width))
 	}
 	if m.message != "" {
 		b.WriteString("\n" + m.message + "\n")
@@ -1149,100 +1149,6 @@ func formatRow(cells []string, widths []int) string {
 		b.WriteString(c + strings.Repeat(" ", widths[i]-lipgloss.Width(c)+2))
 	}
 	return b.String()
-}
-
-// details describes the row under the cursor.
-func (m *dashboard) details(r orchestrate.ServiceStatus) string {
-	var lines []string
-	add := func(label, value string) {
-		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
-	}
-	lines = append(lines, nameStyle.Render(r.Name))
-	m.progressLines(r, add)
-	if r.Repo {
-		mode := "in its container"
-		if r.RunMode == "host" {
-			mode = "on the host"
-		}
-		add("Runs", mode)
-		add("Env", envList(r, " · ")+labelStyle.Render("  (e to switch)"))
-		if g := r.Git; g != nil {
-			commit := fmt.Sprintf("%s on %s · %s", g.Commit, g.Branch, g.Subject)
-			add("Commit", commit)
-			when := g.Author
-			if !g.Date.IsZero() {
-				when += ", " + g.Date.Local().Format("Mon Jan 2 2006 15:04") + " (" + relative(m.now().Sub(g.Date)) + ")"
-			}
-			add("By", when)
-			if g.Dirty {
-				add("Changes", warnStyle.Render("uncommitted changes in repos/"+r.Name))
-			}
-		} else {
-			add("Commit", "repos/"+r.Name+" is not checked out")
-		}
-		if len(r.Processes) > 0 {
-			var ps []string
-			for _, p := range r.Processes {
-				st := okStyle
-				if p.Status != "running" {
-					st = errStyle
-				}
-				ps = append(ps, p.Name+" "+st.Render(p.Status))
-			}
-			add("Processes", strings.Join(ps, " · "))
-		}
-		for _, w := range r.Warnings {
-			lines = append(lines, warningLine(w))
-		}
-		var win []string
-		if r.Window {
-			win = append(win, r.Name+" (enter)")
-		}
-		if len(win) > 0 {
-			add("Windows", strings.Join(win, ", "))
-		}
-	}
-	if r.Container != "" {
-		c := r.Container
-		if r.Health != "" {
-			c += " (" + r.Health + ")"
-		}
-		add("Container", c)
-	}
-	if len(r.Ports) > 0 && r.Repo {
-		add("Ports", strings.Join(r.Ports, ", "))
-	}
-	for i, l := range r.URLs {
-		label := ""
-		if i == 0 {
-			label = "URL"
-		}
-		add(label, hyperlink(l))
-	}
-	for i, srv := range r.MCP {
-		label := ""
-		if i == 0 {
-			label = "MCP"
-		}
-		url := labelStyle.Render("no Caddyfile site")
-		if srv.HostURL != "" {
-			url = hyperlink(proxy.Link{URL: srv.HostURL}) + "  " + healthLabel(r, srv.ID())
-		}
-		add(label, srv.ID()+"  "+url)
-		if srv.ContainerURL != "" {
-			add("", labelStyle.Render("in containers ")+srv.ContainerURL)
-		}
-	}
-	if len(r.MCP) > 0 {
-		add("", labelStyle.Render("m to copy these or add them to Claude Code"))
-	}
-	if len(r.DependsOn) > 0 {
-		add("Depends on", strings.Join(r.DependsOn, ", "))
-	}
-	if vols := m.volumesFor(r.Name); len(vols) > 0 {
-		add("Volumes", strings.Join(vols, ", ")+labelStyle.Render("  (in the Volumes list)"))
-	}
-	return strings.Join(lines, "\n") + "\n"
 }
 
 // warningMark starts a warning line, which the panel wraps rather than

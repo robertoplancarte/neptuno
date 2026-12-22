@@ -230,7 +230,7 @@ func TestDetailsShowsProxyURLs(t *testing.T) {
 	m := newTestDashboard()
 	r := dashboardRows()[0]
 	r.URLs = []proxy.Link{{URL: "http://api.localhost"}, {URL: "http://*.api.localhost", Pattern: true}}
-	got := m.details(r)
+	got := m.details(r, 0)
 	link := "\x1b]8;;http://api.localhost\x07"
 	if !strings.Contains(got, link) || !strings.Contains(got, "\x1b]8;;\x07") {
 		t.Errorf("details has no OSC 8 link to http://api.localhost:\n%q", got)
@@ -239,7 +239,7 @@ func TestDetailsShowsProxyURLs(t *testing.T) {
 		t.Errorf("wildcard should not be a link:\n%q", got)
 	}
 	plain := ansi.Strip(got)
-	if !strings.Contains(plain, "URL        http://api.localhost\n") || !strings.Contains(plain, "           http://*.api.localhost\n") {
+	if !strings.Contains(plain, "↗ URL         http://api.localhost\n") || !strings.Contains(plain, "              http://*.api.localhost\n") {
 		t.Errorf("details =\n%s", plain)
 	}
 }
@@ -252,11 +252,12 @@ func TestDetailsShowsMCPServers(t *testing.T) {
 		{Repo: r.Name, Name: "tools"},
 	}
 	r.MCPHealth = map[string]mcp.Health{r.Name + "-hyperdrive": mcp.Up}
-	plain := ansi.Strip(m.details(r))
+	plain := ansi.Strip(m.details(r, 0))
 	for _, want := range []string{
-		"MCP        " + r.Name + "-hyperdrive  http://api.localhost/_hyperdrive/mcp  ● answering\n",
-		"           in containers http://api:3000/_hyperdrive/mcp\n",
-		"           " + r.Name + "-tools  no Caddyfile site\n",
+		"⇄ MCP         ● " + r.Name + "-hyperdrive\n",
+		"              http://api.localhost/_hyperdrive/mcp\n",
+		"              http://api:3000/_hyperdrive/mcp  in containers\n",
+		"              " + r.Name + "-tools  no Caddyfile site\n",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("details missing %q:\n%s", want, plain)
@@ -340,10 +341,10 @@ func TestWarningsShowAndWrap(t *testing.T) {
 	m := newTestDashboard()
 	r := dashboardRows()[0]
 	r.Warnings = []string{"web could not start: port 3000 is held by pid 88 (puma), left by an earlier run; neptuno restart api stops it"}
-	if plain := ansi.Strip(m.details(r)); !strings.Contains(plain, "⚠ web could not start: port 3000 is held by pid 88") {
+	if plain := ansi.Strip(m.details(r, 0)); !strings.Contains(plain, "⚠ web could not start: port 3000 is held by pid 88") {
 		t.Errorf("details has no warning:\n%s", plain)
 	}
-	lines := wrapWarnings(strings.Split(m.details(r), "\n"), 40)
+	lines := wrapWarnings(strings.Split(m.details(r, 0), "\n"), 40)
 	for _, l := range lines {
 		if ansi.StringWidth(l) > 40 && strings.Contains(l, "port 3000") {
 			t.Errorf("warning line not wrapped: %q", ansi.Strip(l))
@@ -383,7 +384,7 @@ func TestDashboardShowsProgress(t *testing.T) {
 			t.Errorf("table missing %q:\n%s", want, view)
 		}
 	}
-	details := ansi.Strip(m.details(rows[1]))
+	details := ansi.Strip(m.details(rows[1], 0))
 	for _, want := range []string{"building its image for 1m12s", "3 of 7 · RUN bundle install", "Installing nokogiri 1.18", "no output for 40s"} {
 		if !strings.Contains(details, want) {
 			t.Errorf("details missing %q:\n%s", want, details)

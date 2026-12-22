@@ -34,7 +34,8 @@ The screen is split into panels: the project, the repos and the services
 stacked on the left with the volumes under them, the focused list's border highlighted, and on the
 right a panel for the row under the cursor with five tabs. **Info** has the
 details above plus the URLs the row answers on through the proxy, read from
-the Caddyfile's sites; terminals with OSC 8 hyperlinks make them clickable
+the Caddyfile's sites, in groups with a blank line between them, which a
+short panel leaves out; terminals with OSC 8 hyperlinks make them clickable
 (in tmux, set `terminal-features` to include `hyperlinks`). **Env** has the repo's resolved variables and the file each
 came from (as `neptuno env show` prints them), and **Logs** follows the
 container's output (`docker compose logs`); a `run: host` repo's output is in
@@ -47,6 +48,10 @@ repo has no window to open, say); press `enter` there to pick one with the
 arrows, or press its key from anywhere as before. Volumes get the Actions tab
 too. The keys run along the bottom. In a terminal under 70×14 it falls back
 to a plain list.
+
+In the Info tab, a `●` before a process or MCP server means it is up; its
+state is spelled out only when something is wrong. `±` after the branch means
+uncommitted changes.
 
 | Key | Does |
 | --- | --- |

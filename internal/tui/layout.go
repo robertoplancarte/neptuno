@@ -392,7 +392,12 @@ func (m *dashboard) tabTitle() string {
 // rightLines is the right panel's content: the env chooser when open, else
 // the active tab, scrolled.
 func (m *dashboard) rightLines(height, width int) []string {
-	var text string
+	var text, margin string
+	if m.tab == tabInfo && m.form == nil && m.envs == nil && m.menu == nil && m.historyOpen == nil {
+		margin = " "
+		width -= 2
+	}
+	isDetails := false
 	r, ok := m.current()
 	v, onVolume := m.currentVolume()
 	tr, onTrace := m.currentTrace()
@@ -438,7 +443,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 	case !ok:
 		text = "compose.yml has no services yet; press n to add a repo."
 	case m.tab == tabInfo:
-		text = m.details(r)
+		text = m.details(r, width)
+		isDetails = true
 	case m.tab == tabLazygit:
 		text = m.lazygitText(r)
 	case m.panel.key != m.panelKey():
@@ -455,6 +461,9 @@ func (m *dashboard) rightLines(height, width int) []string {
 	if m.tab == tabInfo {
 		lines = wrapWarnings(lines, width)
 	}
+	if isDetails && len(lines) > height {
+		lines = dropBlank(lines)
+	}
 	// Logs follow the end, like tail -f, unless scrolled up.
 	if m.tab == tabLogs && m.envs == nil && m.menu == nil && m.form == nil && (ok || m.onProject) {
 		end := max(0, len(lines)-height-m.scroll)
@@ -468,7 +477,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 		lines = lines[:height]
 	}
 	for i, l := range lines {
-		lines[i] = ansi.Truncate(strings.ReplaceAll(l, "\t", "    "), width, "…")
+		lines[i] = margin + ansi.Truncate(strings.ReplaceAll(l, "\t", "    "), width, "…")
 	}
 	return lines
 }
