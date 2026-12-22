@@ -150,7 +150,7 @@ func TestSwitchEnvCommands(t *testing.T) {
 		t.Errorf("stopped repo: %v", got)
 	}
 	rows[1].Supervised = true
-	if got, want := switchEnvCommands(rows[1], "local"), [][]string{{"env", "use", "docs=local"}, {"restart", "docs"}}; !reflect.DeepEqual(got, want) {
+	if got, want := switchEnvCommands(rows[1], "local"), [][]string{{"env", "use", "docs=local"}, {"up", "--detach", "docs"}, {"restart", "docs"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("running host repo: %v", got)
 	}
 }

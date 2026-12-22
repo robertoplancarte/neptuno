@@ -140,6 +140,7 @@ func TestWriteAgentFiles(t *testing.T) {
 		".claude/skills/neptuno-add-repo/SKILL.md",
 		".claude/skills/neptuno-debug-service/SKILL.md",
 		".claude/skills/neptuno-delegate-to-repo/SKILL.md",
+		".claude/skills/neptuno-partial-start/SKILL.md",
 		".claude/skills/neptuno-record-tests/SKILL.md",
 		".claude/skills/neptuno-system-tests/SKILL.md",
 	}

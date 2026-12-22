@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/spf13/cobra"
 )
@@ -26,11 +27,12 @@ func TestChooseServicesFromFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	o := &orchestrate.Orchestrator{Project: p}
 	cmd := &cobra.Command{}
 	cmd.SetErr(&bytes.Buffer{})
 
 	t.Chdir(filepath.Join(root, "dockerfiles/api/nested"))
-	got, err := chooseServices(cmd, p, nil, false)
+	got, err := chooseServices(cmd, o, nil, false, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +41,26 @@ func TestChooseServicesFromFolder(t *testing.T) {
 	}
 
 	// Explicit names and --all win over the folder.
-	if got, _ := chooseServices(cmd, p, []string{"web"}, false); !reflect.DeepEqual(got, []string{"web"}) {
+	if got, _ := chooseServices(cmd, o, []string{"web"}, false, nil, false); !reflect.DeepEqual(got, []string{"web"}) {
 		t.Errorf("with args: %v, want [web]", got)
 	}
-	if got, _ := chooseServices(cmd, p, nil, true); len(got) != 3 {
+	if got, _ := chooseServices(cmd, o, nil, true, nil, false); len(got) != 3 {
 		t.Errorf("with --all: %v, want all three", got)
+	}
+	if got, _ := chooseServices(cmd, o, nil, true, []string{"api"}, false); !reflect.DeepEqual(got, []string{"web", "postgres"}) {
+		t.Errorf("with --all --without api: %v, want the others", got)
+	}
+}
+
+func TestStillNeeded(t *testing.T) {
+	p := &project.Project{Services: map[string]project.Service{
+		"api": {Name: "api"}, "docs": {Name: "docs"}, "proxy": {Name: "proxy"}, "web": {Name: "web", DependsOn: []string{"api"}},
+	}}
+	got, err := stillNeeded(p, []string{"web"}, []string{"api", "docs", "proxy"})
+	if err != nil || !reflect.DeepEqual(got, []string{"api", "proxy"}) {
+		t.Errorf("stillNeeded = %v, %v, want api, which web needs, and proxy", got, err)
+	}
+	if _, err := stillNeeded(p, []string{"web"}, []string{"typo"}); err == nil {
+		t.Error("an unknown service was accepted")
 	}
 }

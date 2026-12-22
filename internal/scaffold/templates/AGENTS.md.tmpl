@@ -38,6 +38,8 @@ this folder. `neptuno compose` runs whichever compose this machine has.
 - `neptuno status` lists every repo and service with its state, processes,
   branch and commit.
 - `neptuno up -d <repo>` starts a repo and everything it depends on.
+  `--without api,postgres` leaves some of that out, and `--no-deps` all of it.
+  The `neptuno-partial-start` skill sets a repo up to use a remote backend.
   Always pass `-d`: without it Neptuno attaches to tmux and doesn't return.
 - `neptuno down <repo>` stops a repo. Always name the repo: with no
   arguments it stops the whole project.

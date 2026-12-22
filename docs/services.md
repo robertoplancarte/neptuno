@@ -10,7 +10,9 @@ cd dockerfiles/api && neptuno up   # same as `neptuno up api`
 ```
 
 `neptuno up` starts the chosen services plus everything they `depends_on`.
-Containers start with `docker compose up --detach`. Each repo with a
+When one of them is a repo with a site in the `Caddyfile`, the proxy starts
+too, so `http://<repo>.localhost` answers; if its port is taken, `up` warns and
+starts the rest. Containers start with `docker compose up --detach`. Each repo with a
 `procfiles/<repo>/Procfile` gets a window in the `neptuno-<project>` tmux
 session, with every Procfile line in a pane of its own, run in the repo's
 container with
@@ -21,6 +23,54 @@ them again. Run with no arguments inside a repo's folder under `environments/`,
 that repo. You need Docker or Podman (see [Podman](#podman)) and tmux 3.2 or
 newer installed.
 
+### Leaving out dependencies
+
+To save memory, start a repo without some of what it depends on, such as a
+frontend whose backend runs in your integration environment:
+
+```sh
+neptuno up web --without api   # all but api, and what only api needs
+neptuno up web --no-deps       # web alone, and the proxy
+```
+
+`--without proxy` leaves out the proxy too. The flags apply to that `up` only: a later `up` or `rebuild` starts
+everything again. To make it last, tie it to an
+[env](environments.md). Point the repo at the remote backend in the env's
+file, and list what it still needs there in `neptuno.yml`, or in the
+git-ignored `neptuno.local.yml` for you alone:
+
+```sh
+# environments/web/integration.env
+API_URL=https://api.integration.example.com
+```
+
+```yaml
+# neptuno.yml
+repos:
+  web:
+    envs:
+      integration:
+        depends_on: [valkey]   # replaces compose.yml's list; [] for none
+```
+
+```sh
+neptuno env use web=integration   # or `e` in the dashboard
+neptuno up web                    # starts valkey, web and the proxy
+neptuno env use web=local         # back to everything
+```
+
+Another repo you start still brings what it needs, and `up` never stops
+anything: when a service it leaves out is still running, it says so, with
+the `neptuno down` that stops it. Leave out only what the repo can run
+without: its env must point elsewhere, or not use it. A `*.local.env` file
+beats `integration.env`, so check the result with `neptuno env show web`.
+
+Claude Code can set this up for you: ask it to run a repo against
+integration. The `neptuno-partial-start` skill has the steps. Projects made
+before it get it with `neptuno mcp sync`.
+
+### Rebuilding images
+
 After changing a Dockerfile, `neptuno rebuild [service...]` builds the
 image again with `docker compose build` (or Podman's), recreates the
 container from it and restarts the repo's processes; its dependencies start
@@ -28,6 +78,8 @@ as with `up` but aren't rebuilt. `--no-cache` skips the build cache and
 `--pull` fetches newer base images. With no arguments it rebuilds the repo
 whose folder you are in, or shows a menu of the services `compose.yml`
 builds.
+
+### Processes
 
 Each process runs in its own pane, so one that crashes or exits leaves the
 rest running, and each pane is a real terminal: Ctrl-C, debuggers and REPLs

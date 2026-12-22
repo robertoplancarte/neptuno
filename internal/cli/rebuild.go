@@ -37,7 +37,7 @@ func newRebuildCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			selected, err := chooseRebuild(cmd, o.Project, args, all)
+			selected, err := chooseRebuild(cmd, o, args, all)
 			if errors.Is(err, tui.ErrCancelled) {
 				return nil
 			}
@@ -77,7 +77,8 @@ func buildable(p *project.Project) (repos, services []string) {
 // chooseRebuild picks what `rebuild` rebuilds: the named services, every
 // buildable one with --all, the repo whose folder the user is in, or else
 // a menu of the buildable ones.
-func chooseRebuild(cmd *cobra.Command, p *project.Project, args []string, all bool) ([]string, error) {
+func chooseRebuild(cmd *cobra.Command, o *orchestrate.Orchestrator, args []string, all bool) ([]string, error) {
+	p := o.Project
 	repos, services := buildable(p)
 	switch {
 	case len(args) > 0:
@@ -101,6 +102,9 @@ func chooseRebuild(cmd *cobra.Command, p *project.Project, args []string, all bo
 		Title:    fmt.Sprintf("Rebuild which services in %s?", p.Name),
 		Repos:    repos,
 		Services: services,
-		Closure:  p.Closure,
+		Closure: func(sel []string) ([]string, error) {
+			plan, err := o.Plan(orchestrate.UpOptions{Selected: sel})
+			return plan.Starts(), err
+		},
 	})
 }

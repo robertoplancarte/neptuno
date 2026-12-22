@@ -20,6 +20,10 @@ neptuno env use api=staging web=local    # per repo
 neptuno env show api                     # merged vars and where each came from
 ```
 
+An env can also change which services a repo needs, so a frontend pointed at
+a remote backend doesn't start the local one: see
+[Leaving out dependencies](services.md#leaving-out-dependencies).
+
 ## Secrets: `*.local.env.example`
 
 Keep secrets out of git by committing a `<name>.local.env.example` with blank

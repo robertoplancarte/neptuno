@@ -1,0 +1,91 @@
+---
+name: neptuno-partial-start
+description: Run a repo in this Neptuno project with only some of its dependencies, such as a frontend against the integration or staging backend instead of the local one. Use when asked to save memory or CPU, start fewer containers, skip a service or database, or point a repo at a remote environment.
+---
+
+# Run a repo without all its dependencies in {{.Name}}
+
+`neptuno up <repo>` starts everything the repo depends on. There are two
+ways to start less:
+
+- **Just this once:** `neptuno up -d <repo> --without api` leaves out `api`
+  and whatever only `api` needs; `--no-deps` leaves out everything. The
+  next `up` or `rebuild` without the flag starts them again.
+- **Whenever the repo uses an env,** such as `integration`: the steps below.
+  Use this when the repo will talk to a backend that runs elsewhere, since
+  its URLs and its dependencies then switch together.
+
+## Set it up for an env
+
+1. **See what the repo needs.** Read its `depends_on` in `compose.yml`, and
+   run `neptuno env show <repo>` for the variables that point at those
+   services. Look in `repos/<repo>` for how the code uses them, and for
+   services it uses without a variable. If the service to leave out isn't
+   reached through a variable, the code needs one first.
+2. **Get the remote values.** Look in `environments/` for an env that has
+   them. If none does, ask the developer for the URLs; don't guess them.
+   Work out who calls each URL: code in the browser and code in the
+   container can use different variables, and both need the remote one.
+3. **Write the env file,** `environments/<repo>/<env>.env`, with only what
+   differs from `base.env`:
+
+   ```sh
+   API_URL=https://api.integration.example.com
+   ```
+
+   It is committed, so keep secrets out. A token goes in a git-ignored
+   `environments/<repo>/<name>.local.env`, but those files apply in every
+   env and beat `<env>.env`. Ask the developer to fill it in.
+4. **List what the repo still needs in that env.** Ask whether this is for
+   the whole team (`neptuno.yml`, committed) or only for them
+   (`neptuno.local.yml`, git-ignored). Add to the repo's section if it has
+   one:
+
+   ```yaml
+   repos:
+     <repo>:
+       envs:
+         <env>:
+           depends_on: [valkey]   # replaces compose.yml's list; [] for none
+   ```
+
+   Leave `depends_on` in `compose.yml` alone: the other envs use it. Keep
+   every service the repo still reaches locally. A Rails app, for example,
+   needs its database to boot, because its `entrypoint.sh` runs
+   `db:prepare`.
+5. **Switch and start:**
+
+   ```sh
+   neptuno env use <repo>=<env>
+   neptuno up -d <repo>
+   ```
+
+   `up` says which dependencies it leaves out. It never stops anything, so
+   it also lists those still running from before. Stop them with the
+   `neptuno down <service>...` it prints, once `neptuno status` shows no
+   other running repo needs them. Never run `neptuno down` without names: it
+   stops the whole project.
+6. **Check it.** `neptuno env show <repo>` must show the remote values. If
+   it shows a local one, the file beside it says which `*.local.env` wins.
+   Then open `http://<repo>.localhost`. `up` starts the proxy for
+   it; if nothing answers there, check `up`'s output for a port that is taken.
+
+To go back: `neptuno env use <repo>=local`, then `neptuno up -d <repo>`.
+
+## Watch out for
+
+- **The remote environment is shared.** Don't run migrations, seeds, resets
+  or tests that write data while a repo points at it, unless the developer
+  asks for exactly that.
+- **The backend may refuse `http://<repo>.localhost`.** CORS errors, login
+  redirects and cookies that don't stick mean the remote side has to allow
+  that origin. Tell the developer; don't work around it by turning off
+  security checks in the app.
+- **Build-time variables.** Some frontends copy variables into the bundle
+  when they build, such as Vite's `VITE_*`. If an old URL sticks, run
+  `neptuno restart <repo>`, and clear the framework's build cache.
+- **Another repo can bring a service back:** if a repo you also start
+  depends on it, it starts.
+
+Tell the developer which files you changed, what now runs locally, what the
+repo reaches remotely, and how to switch back.
