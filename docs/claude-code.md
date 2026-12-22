@@ -85,7 +85,7 @@ neptuno claude sync   # after bin/rails hyperdrive:sync, bundle install and the 
 ## Permissions
 
 `neptuno init` writes `.claude/settings.json`, which lets Claude edit files
-under `repos/` and run `neptuno exec`, `neptuno status`, `neptuno up -d`,
+under `repos/` and `tests/` and run `neptuno exec`, `neptuno status`, `neptuno up -d`,
 `neptuno restart`, `docker compose ps` and `logs`, and `git -C repos/...`
 without asking, and never edit `.neptuno/`. Claude asks before anything
 else, such as editing the project's own files or running other commands on

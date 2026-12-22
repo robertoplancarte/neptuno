@@ -530,11 +530,7 @@ func (m *dashboard) tracePanel(t orchestrate.Trace, width int) string {
 		add("Result", resultStyle(t)(resultLabel(t)))
 	}
 	if len(t.Tags) > 0 {
-		tags := strings.Join(t.Tags, " ")
-		if slices.Contains(t.Tags, "@predeploy") {
-			tags += labelStyle.Render(" (runs before deployments)")
-		}
-		add("Tags", tags)
+		add("Tags", strings.Join(t.Tags, " "))
 	}
 	when := t.Finished.Local().Format("Mon Jan 2 2006 15:04:05") + " (" + relative(m.now().Sub(t.Finished)) + ")"
 	if t.Duration > 0 {
@@ -697,9 +693,8 @@ func (m *dashboard) folderPanel(it traceItem, width int) string {
 	}
 	if it.folder == orchestrate.SharedTraces {
 		lines = append(lines, "",
-			labelStyle.Render("Playwright integration tests that drive the apps together live in "+orchestrate.SharedTestsDir+"/,"),
-			labelStyle.Render("outside every repo's CI, and save their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+"."),
-			labelStyle.Render("Tag a test @predeploy to make it part of the check before a deployment."))
+			labelStyle.Render("Temporary Playwright tests that drive the apps together live in "+orchestrate.SharedTestsDir+"/,"),
+			labelStyle.Render("which git ignores, and save their traces to "+filepath.ToSlash(orchestrate.TracesFolder(orchestrate.SharedTraces))+"."))
 	}
 	return strings.Join(lines, "\n")
 }

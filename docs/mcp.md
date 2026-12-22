@@ -50,7 +50,8 @@ folder how the project works, in formats more than one tool reads:
 
 They are yours to edit: add your team's conventions to `AGENTS.md` and your
 own skills next to Neptuno's. `neptuno mcp sync` writes any that are
-missing into older projects and never touches the ones you have. Each repo
+missing into older projects, brings the browser test skills and `/record` up to
+date if nobody edited them, and never touches the rest. Each repo
 keeps its own `AGENTS.md` or `CLAUDE.md` in `repos/<repo>` for its code.
 
 ## Claude desktop chat

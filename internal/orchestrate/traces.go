@@ -66,7 +66,7 @@ type Trace struct {
 	Location string
 	// Failure is the start of the failure message of a test that failed.
 	Failure string
-	// Tags are the test's Playwright tags, such as @predeploy.
+	// Tags are the test's Playwright tags, such as @smoke.
 	Tags []string
 	// File is the trace's path in its TracesDir, with forward slashes, such
 	// as CheckoutTest_test_paying.zip or checkout-chromium/trace.zip, and

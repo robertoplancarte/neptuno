@@ -118,20 +118,30 @@ none. Open them at
 
 ## Project integration tests
 
-Playwright tests that drive the project's apps together, through a real
-browser, the way a person uses them (sign up in `shop`, check out through
-`api`), live in `tests/` at the project root, which `neptuno init` makes
-along with the `playwright` service. They belong to no repo, so no repo's
-CI runs them: they are for development, to watch a change work, and the
-few you promote are a quick sanity check before a deployment. When you ask
-Claude for an integration or end-to-end test without saying where, the
-instructions Neptuno writes for coding agents have it ask you first:
-project level here in `tests/`, or the repo's own suite, which its CI runs.
+Check a change without clicking through the apps yourself. Ask Claude in the
+project folder, such as "write an integration test that saves a card in the
+shop and finds it in the admin", or run `/record` with what you're working
+on. The `neptuno-record-tests` skill has it read your changes, write a
+Playwright test that clicks through the apps, run it, and record it for you
+to replay in the [dashboard](dashboard.md#project-integration-tests-list).
+
+The tests live in `tests/` at the project root, since they can span several
+repos. They are temporary: git ignores the folder and no CI runs them.
+Delete them when the work is done. A test that should last belongs in a
+repo's own suite, which its CI runs, and Claude asks when it can't tell
+which you want.
+
+Projects made before `tests/` was ignored get `/tests/` added to their
+`.gitignore` by the next `neptuno up` that starts `playwright`,
+`neptuno retest tests` or `neptuno record`. A project that commits specs
+there is left alone; `!/tests/` in the `.gitignore` says so explicitly. Run
+`neptuno mcp sync` to bring the skill up to date, unless you edited it.
 
 `tests/` starts with a `package.json` that pins `@playwright/test` to the
 `playwright` service's version, a `playwright.config.ts`, and
 `support/apps.ts`, whose `appURL("shop", "/checkout")` builds each app's
-URL: `http://shop.localhost` in development, or `SHOP_URL` when it is set.
+URL: `http://shop.localhost`, or `SHOP_URL` when it is set. Neptuno creates
+these files again when they are missing, as after a fresh clone.
 
 ```ts
 // tests/checkout/saved-cards.spec.ts
@@ -149,24 +159,9 @@ They run in the `playwright` service, in `/tests`, where the browsers are
 and `http://<repo>.localhost` reaches each app. `neptuno retest tests
 <file:line>...`, [`neptuno record`](#recordings) and the dashboard's `r`
 install `package.json` there the first time, and add `--trace on`,
-`tmp/playwright-traces` (which git ignores) as the output folder, and a
+`tmp/playwright-traces` as the output folder, and a
 reporter that saves each test's name, result, location and tags in a
 `.json` beside its trace.
-
-To promote a test to the pre-deployment check, tag it:
-
-```ts
-test("pays with a saved card", { tag: "@predeploy" }, async ({ page }) => {
-```
-
-Then, before a deployment, run only those against the deployed apps, from
-wherever you deploy:
-
-```sh
-cd tests && npm ci && SHOP_URL=https://staging.shop.example.com API_URL=... npm run predeploy
-```
-
-The dashboard shows a test's tags in its panel.
 
 Projects that got the `playwright` service before the Trace Viewer did
 have the old service in `compose.yml` and the `Caddyfile`, and ones that
@@ -194,9 +189,8 @@ neptuno record saved-cards        # the same tests again
 
 `neptuno record` runs them as above and copies their traces to
 `tests/recordings/<recording>/`. Recording other tests replaces the
-recording's. Its `recording.json` keeps `--about` and the tests, and is the
-one file there git doesn't ignore, so a team can share a recording's tests
-and each record it. The dashboard's [Project Integration Tests list](dashboard.md#project-integration-tests-list) shows them.
+recording's. Its `recording.json` keeps `--about` and the tests, to record
+them again. The dashboard's [Project Integration Tests list](dashboard.md#project-integration-tests-list) shows them.
 
 ## History
 

@@ -172,7 +172,8 @@ func AgentFiles() []struct{ Path, Template string } {
 }
 
 // WriteAgentFiles writes each of AgentFiles that the project doesn't have,
-// leaving the ones it has alone, and returns the paths it wrote, relative
+// or has as an earlier neptuno wrote it, leaving the ones someone edited
+// alone, and returns the paths it wrote, relative
 // to root.
 func WriteAgentFiles(root, name string) ([]string, error) {
 	data := templateData{Name: name}
@@ -189,8 +190,10 @@ func writeAgentFiles(root string, data templateData) ([]string, error) {
 	var wrote []string
 	for _, f := range AgentFiles() {
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
-		if _, err := os.Stat(path); err == nil {
-			continue
+		if existing, err := os.ReadFile(path); err == nil {
+			if !isSuperseded(f.Path, data.Name, existing) {
+				continue
+			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return wrote, err
 		}
@@ -247,9 +250,9 @@ func render(name string, data any) ([]byte, error) {
 }
 
 // SettingsFile holds the project's Claude Code permission rules. It lets
-// Claude edit files under repos/ and run commands in the repos' containers
+// Claude edit files under repos/ and tests/ and run commands in the repos' containers
 // with neptuno exec without asking, and keeps it out of .neptuno/. Claude
-// asks before anything else, such as editing files outside repos/.
+// asks before anything else, such as editing the project's own files.
 const SettingsFile = ".claude/settings.json"
 
 // AgentsDir holds a Claude Code subagent for each repo.

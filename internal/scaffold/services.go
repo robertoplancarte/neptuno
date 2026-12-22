@@ -155,41 +155,30 @@ const SharedTestsReadme = `# Integration tests
 
 Playwright tests that drive the apps in this project together, through a
 real browser, the way a person uses them: sign up in one app, check out in
-another. They live here, outside every repo, so no repo's CI runs them.
+another. They check a change while you work on it, so you don't have to
+click through the apps yourself.
 
-They are for development first. Ask Claude to ` + "`/record`" + ` what you're working
-on: it finds the tests here that cover it, offers to write the missing ones,
-and records them, so you can replay each step in the dashboard. Every run
-also goes to the test's history, by commit.
+They are temporary: git ignores this folder, and no CI runs them. A test
+worth keeping belongs in the suite of the repo it tests. Neptuno creates
+these starting files again when they are missing.
 
-A few become a quick sanity check before a deployment: tag them
-` + "`@predeploy`" + `, and run only those before you deploy:
-
-` + "```ts" + `
-test("pays with a saved card", { tag: "@predeploy" }, async ({ page }) => {
-  await page.goto(appURL("shop", "/checkout"));
-});
-` + "```" + `
-
-` + "```sh" + `
-npm run predeploy                      # against the URLs in SHOP_URL, API_URL...
-` + "```" + `
+Ask Claude for a test of what you're working on, or run ` + "`/record`" + `: it
+writes the test here, runs it, and records it, so you can replay each step
+in the dashboard. Every run also goes to the test's history, by commit.
 
 ## Running them here
 
 They run in the playwright service, in /tests, where the browsers are and
 http://<repo>.localhost reaches each app; ` + "`appURL(\"shop\", path)`" + ` in
-support/apps.ts builds those URLs, or <REPO>_URL's when it is set, such as
-SHOP_URL=https://staging.shop.example.com before a deployment.
+support/apps.ts builds those URLs, or <REPO>_URL's when it is set.
 
 ` + "```sh" + `
-neptuno retest shared checkout.spec.ts:12
+neptuno retest tests checkout.spec.ts:12
 neptuno record saved-cards checkout.spec.ts cards.spec.ts:8
 ` + "```" + `
 
 They install package.json's packages in the service the first time, and
-add --trace on, tmp/playwright-traces as the output folder, which git
-ignores, and a reporter that saves each test's name, result, location and
+add --trace on, tmp/playwright-traces as the output folder, and a reporter that saves each test's name, result, location and
 tags beside its trace, so the dashboard can name it and run it again.
 @playwright/test must stay at the playwright service's version.
 `
@@ -200,8 +189,7 @@ const SharedTestsPackage = `{
   "private": true,
   "description": "Playwright tests that drive the project's apps together; see README.md",
   "scripts": {
-    "test": "playwright test",
-    "predeploy": "playwright test --grep @predeploy"
+    "test": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "` + PlaywrightVersion + `"
@@ -232,7 +220,7 @@ export default defineConfig({
 
 // SharedTestsApps is tests/support/apps.ts.
 const SharedTestsApps = `// appURL is where a test reaches one of the project's apps: <REPO>_URL when
-// it is set, such as SHOP_URL for a deployment's sanity check, else
+// it is set, such as SHOP_URL, else
 // http://<repo>.localhost, which the playwright service reaches in
 // development.
 export function appURL(repo: string, path = "/"): string {
@@ -738,6 +726,15 @@ func AddServices(root string, names []string) ([]string, error) {
 	}
 	if err != nil {
 		return log, err
+	}
+	if slices.ContainsFunc(todo, func(s Service) bool { return s.Name == "playwright" }) {
+		notes, err := ignoreSharedTests(root)
+		for _, n := range notes {
+			log = append(log, "note    "+n)
+		}
+		if err != nil {
+			return log, err
+		}
 	}
 	if added, err := appendCaddySites(filepath.Join(root, "Caddyfile"), todo); err != nil {
 		return log, err

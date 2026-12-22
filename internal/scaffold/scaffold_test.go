@@ -162,8 +162,8 @@ func TestWriteAgentFiles(t *testing.T) {
 	if !slices.Contains(settings.Permissions.Allow, "Edit(/repos/**)") || !slices.Contains(settings.Permissions.Allow, "Bash(neptuno exec *)") {
 		t.Errorf("settings.json allows %q", settings.Permissions.Allow)
 	}
-	if !slices.Contains(settings.Permissions.Allow, "Bash(neptuno record *)") {
-		t.Errorf("settings.json doesn't allow neptuno record: %q", settings.Permissions.Allow)
+	if !slices.Contains(settings.Permissions.Allow, "Edit(/tests/**)") || !slices.Contains(settings.Permissions.Allow, "Bash(neptuno record *)") {
+		t.Errorf("settings.json doesn't allow writing and recording tests: %q", settings.Permissions.Allow)
 	}
 	if cmd := read(t, filepath.Join(root, ".claude/commands/record.md")); !strings.HasPrefix(cmd, "---\ndescription: ") || !strings.Contains(cmd, "neptuno-record-tests") || !strings.Contains(cmd, "$ARGUMENTS") {
 		t.Errorf("record.md doesn't hand $ARGUMENTS to the record skill:\n%s", cmd)

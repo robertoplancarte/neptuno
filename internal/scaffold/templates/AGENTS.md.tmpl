@@ -73,37 +73,24 @@ services are reached by their compose names (`postgres`, `valkey`), not
 
 ## Project integration tests
 
-Integration and end-to-end tests can live in two places, and the developer
-chooses. When someone asks for an integration or end-to-end test and
-hasn't said where it goes, ask them before writing it, and don't pick for
-them:
+To check a change without clicking through the apps by hand, write a
+Playwright test in `tests/` at the project root. These tests drive the apps
+together through a real browser and can span several repos. They are
+temporary: git ignores `tests/`, and no CI runs them.
 
-- **Project level**, in `tests/` at the project root: Playwright specs that
-  drive the apps together through a browser, the way a person uses them,
-  and can span several repos. They are outside every repo, so no repo's CI
-  runs them: they are for development, the dashboard's Project Integration
-  Tests list records and replays them, and the few tagged `@predeploy` are
-  a quick check before a deployment. Write them next to the tests of the
-  same area (such as `tests/checkout/saved-cards.spec.ts`) and reach each
-  app with `appURL("<repo>", "/path")` from `tests/support/apps.ts`.
-- **Repo level**, in the repo's own suite (such as `test/system` or
-  `spec/`): tests of that one app, in its own language and framework, that
-  its CI runs and that ship with its code. Give the work to the repo's
-  subagent.
+- When someone wants to see a change work, or asks for a test of a flow that
+  crosses repos, write it there. The `neptuno-record-tests` skill has the
+  steps, and `/record <what you're working on>` starts it.
+- When the test should last, in a pull request or in CI, it belongs in a
+  repo's own suite (such as `test/system` or `spec/`). Give that to the
+  repo's subagent; `neptuno-system-tests` covers browser tests there.
+- If you can't tell which they want, ask.
 
-Ask in one short question that says this difference, such as: "Should this
-be a project-level integration test in `tests/` (spans the apps, runs only
-in development, replayable in the dashboard), or a test in `<repo>`'s own
-suite (runs in its CI)?" If they already said, such as "a project test" or
-"in the shop's system tests", don't ask.
-
-The `neptuno-record-tests` skill has the steps for writing and running
-project-level tests, and `neptuno-system-tests` for a repo's browser tests. `/record <what you're working on>` finds the tests in
-`tests/` that cover it, offers to write the missing ones there, and runs
-`neptuno record <name> <file:line>...`, which keeps every test's trace in
-`tests/recordings/<name>` and its history by commit in `tests/history`.
-The dashboard's Project Integration Tests list shows each recording as a
-folder, and replays its tests in the Trace Viewer.
+`neptuno retest tests <file:line>` runs tests from `tests/`, and
+`neptuno record <name> <file:line>...` keeps every test's trace in
+`tests/recordings/<name>` too. The dashboard's Project Integration Tests
+list shows each recording as a folder and replays its tests in the Trace
+Viewer. Search tools skip git-ignored files, so read these tests by path.
 
 {{if .Has "s3"}}## Object storage (S3)
 
@@ -156,7 +143,7 @@ hands the command to the repo's subagent, so it reads the repo's paths and
 runs its tools with `neptuno exec <repo>`. Run `neptuno claude sync` after a
 repo adds or removes commands.
 
-`.claude/settings.json` lets Claude Code edit files under `repos/` and run
+`.claude/settings.json` lets Claude Code edit files under `repos/` and `tests/` and run
 `neptuno exec`, `neptuno status` and the like without asking. It asks before
 anything else, such as editing the project's own files.
 
@@ -198,5 +185,5 @@ other stacks.
 `.claude/skills/` holds step-by-step guides for common jobs here: adding a
 repo, debugging a service that won't come up, handing a task to a repo's
 subagent, setting up or debugging a repo's own browser tests, and
-writing and recording the project integration tests that show a change.
+writing temporary integration tests that check a change across the apps.
 Each `SKILL.md` starts with a description of when to use it.

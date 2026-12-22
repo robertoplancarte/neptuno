@@ -130,7 +130,7 @@ func TestInitWithPlaywrightMakesTests(t *testing.T) {
 	if !slices.Contains(created, "tests/README.md") {
 		t.Errorf("created %q", created)
 	}
-	if got := read(t, filepath.Join(dir, ".gitignore")); !strings.Contains(got, "/tests/tmp/") {
+	if got := read(t, filepath.Join(dir, ".gitignore")); !strings.Contains(got, "\n/tests/\n") {
 		t.Errorf(".gitignore:\n%s", got)
 	}
 }

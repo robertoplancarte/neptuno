@@ -204,6 +204,14 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 		}
 	}
 
+	// The playwright service mounts tests/, which git ignores, so a fresh
+	// clone lacks it.
+	if slices.Contains(plan.Services, PlaywrightService) {
+		if err := o.prepareSharedTests(); err != nil {
+			return err
+		}
+	}
+
 	if err := o.checkTools(len(plan.Compose) > 0, len(windows) > 0); err != nil {
 		return err
 	}
