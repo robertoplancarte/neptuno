@@ -21,6 +21,11 @@ const (
 	titleVolumes   = "▤ Volumes"
 	titleMCP       = "⇄ MCP"
 	titleClaude    = claudeIcon + " Claude"
+	titleRepos     = "◆ Repos"
+	titleServices  = "◇ Services"
+	titleClients   = "⇄ MCP set up"
+	titleFolder    = "▤ Folder"
+	titleSession   = "▸ Session"
 
 	iconDirty = "±"
 
