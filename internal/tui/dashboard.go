@@ -665,13 +665,14 @@ func (m *dashboard) envKey(key string) tea.Cmd {
 
 // switchEnvCommands sets a repo's env and, when it is running, restarts it
 // with the new one: up recreates the container, whose env_file changed, and
-// its processes with it; a host repo's processes reread the env on restart.
+// its processes with it; a host repo's processes reread the env on restart,
+// after up starts what the repo depends on in the new env.
 func switchEnvCommands(r orchestrate.ServiceStatus, config string) [][]string {
 	cmds := [][]string{{"env", "use", r.Name + "=" + config}}
 	switch {
 	case !r.Running():
 	case r.RunMode == "host":
-		cmds = append(cmds, []string{"restart", r.Name})
+		cmds = append(cmds, []string{"up", "--detach", r.Name}, []string{"restart", r.Name})
 	default:
 		cmds = append(cmds, []string{"up", "--detach", r.Name})
 	}

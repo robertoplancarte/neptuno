@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,6 +38,39 @@ type RepoConfig struct {
 	// again: a path, such as /up, on the repo's Caddyfile site, a full URL,
 	// or off. Empty uses /up for a Rails app and / for anything else.
 	Health string `yaml:"health"`
+	// Envs holds what changes when the repo uses a configuration, by its
+	// name, such as integration.
+	Envs map[string]RepoEnvConfig `yaml:"envs"`
+}
+
+// RepoEnvConfig is what a repo does differently in one configuration.
+type RepoEnvConfig struct {
+	// DependsOn, when set, replaces the services the repo depends on while
+	// it uses the configuration, such as when integration's env points it
+	// at a backend that runs elsewhere. An empty list needs none.
+	DependsOn *[]string `yaml:"depends_on"`
+}
+
+// RepoConfigs are the repos' sections by name. Reading a second file, such
+// as neptuno.local.yml, changes only the settings that file has.
+type RepoConfigs map[string]RepoConfig
+
+func (r *RepoConfigs) UnmarshalYAML(n *yaml.Node) error {
+	var nodes map[string]yaml.Node
+	if err := n.Decode(&nodes); err != nil {
+		return err
+	}
+	if *r == nil {
+		*r = RepoConfigs{}
+	}
+	for name, node := range nodes {
+		rc := (*r)[name]
+		if err := node.Decode(&rc); err != nil {
+			return err
+		}
+		(*r)[name] = rc
+	}
+	return nil
 }
 
 // Hooks are scripts run at lifecycle points, relative to the project root.
@@ -48,9 +82,9 @@ type Hooks struct {
 
 // Config is neptuno.yml merged with neptuno.local.yml.
 type Config struct {
-	DefaultEnv string                `yaml:"default_env"`
-	Repos      map[string]RepoConfig `yaml:"repos"`
-	Hooks      Hooks                 `yaml:"hooks"`
+	DefaultEnv string      `yaml:"default_env"`
+	Repos      RepoConfigs `yaml:"repos"`
+	Hooks      Hooks       `yaml:"hooks"`
 }
 
 // Service is a compose service as far as Neptuno cares about it.
@@ -256,10 +290,53 @@ func (p *Project) dependencies(name string) []string {
 	return deps
 }
 
+// DependenciesIn returns the direct dependencies of a service or repo while
+// it uses the configuration env: the ones neptuno.yml lists for it under
+// repos.<repo>.envs.<env>, or else its usual ones.
+func (p *Project) DependenciesIn(name, env string) []string {
+	if deps := p.Config.Repos[name].Envs[env].DependsOn; deps != nil && p.IsRepo(name) {
+		return *deps
+	}
+	return p.dependencies(name)
+}
+
+// ClosureOptions narrows what a selection pulls in.
+type ClosureOptions struct {
+	// Env returns the configuration a repo uses, which can change what it
+	// depends on. Nil uses every repo's usual dependencies.
+	Env func(repo string) string
+	// Without are dependencies to leave out, along with whatever only they
+	// need.
+	Without []string
+	// NoDeps leaves out every dependency.
+	NoDeps bool
+}
+
 // Closure returns the selected names plus everything they transitively
 // depend on, in a stable order where dependencies come before dependents.
 // Unknown names are an error.
 func (p *Project) Closure(selected []string) ([]string, error) {
+	return p.ClosureWith(selected, ClosureOptions{})
+}
+
+// ClosureWith is Closure with some dependencies left out.
+func (p *Project) ClosureWith(selected []string, opts ClosureOptions) ([]string, error) {
+	needs := func(name string) []string {
+		if opts.NoDeps {
+			return nil
+		}
+		deps := p.dependencies(name)
+		if opts.Env != nil {
+			deps = p.DependenciesIn(name, opts.Env(name))
+		}
+		var kept []string
+		for _, d := range deps {
+			if !slices.Contains(opts.Without, d) {
+				kept = append(kept, d)
+			}
+		}
+		return kept
+	}
 	var order []string
 	state := map[string]int{} // 0 unvisited, 1 visiting, 2 done
 	var visit func(name string, from string) error
@@ -277,7 +354,7 @@ func (p *Project) Closure(selected []string) ([]string, error) {
 			return nil
 		}
 		state[name] = 1
-		deps := append([]string(nil), p.dependencies(name)...)
+		deps := needs(name)
 		sort.Strings(deps)
 		for _, d := range deps {
 			if err := visit(d, name); err != nil {

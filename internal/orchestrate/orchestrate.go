@@ -16,6 +16,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/procfile"
 	"github.com/robertoplancarte/neptuno/internal/procs"
 	"github.com/robertoplancarte/neptuno/internal/project"
+	"github.com/robertoplancarte/neptuno/internal/proxy"
 	"github.com/robertoplancarte/neptuno/internal/state"
 )
 
@@ -47,6 +48,10 @@ type Orchestrator struct {
 type UpOptions struct {
 	// Selected are the services and repos the user picked.
 	Selected []string
+	// Without are dependencies of the selection to leave out, along with
+	// whatever only they need, and NoDeps leaves out all of them.
+	Without []string
+	NoDeps  bool
 	// Set holds --set KEY=value overrides for every repo.
 	Set map[string]string
 	// Detach skips attaching to the tmux session.
@@ -73,6 +78,20 @@ type Plan struct {
 	Compose []string
 	// Repos are the repos whose processes get a window.
 	Repos []string
+	// Skipped are the services compose.yml says the selection depends on
+	// that Up leaves out, because of the options or a repo's env.
+	Skipped []string
+	// Proxy says Up also starts the reverse proxy, which nothing depends
+	// on, because a repo in the plan answers through it.
+	Proxy bool
+}
+
+// Starts lists everything Up starts.
+func (p Plan) Starts() []string {
+	if p.Proxy {
+		return append(slices.Clone(p.Services), proxyService)
+	}
+	return p.Services
 }
 
 // SessionName is the project's session in the multiplexer.
@@ -80,14 +99,48 @@ func (o *Orchestrator) SessionName() string {
 	return "neptuno-" + strings.NewReplacer(".", "-", ":", "-").Replace(o.Project.Name)
 }
 
-// Plan resolves the selection's dependencies.
-func (o *Orchestrator) Plan(selected []string) (Plan, error) {
+// closure is the selection plus the dependencies Up starts with it, given
+// the env each repo uses.
+func (o *Orchestrator) closure(opts UpOptions) ([]string, error) {
 	p := o.Project
-	all, err := p.Closure(selected)
+	st, err := state.Load(p.Root)
+	if err != nil {
+		return nil, err
+	}
+	return p.ClosureWith(opts.Selected, project.ClosureOptions{
+		Env:     func(repo string) string { return st.EnvFor(repo, p.Config.DefaultEnv) },
+		Without: opts.Without,
+		NoDeps:  opts.NoDeps,
+	})
+}
+
+// Plan resolves the selection's dependencies.
+func (o *Orchestrator) Plan(opts UpOptions) (Plan, error) {
+	p := o.Project
+	every, err := p.Closure(opts.Selected)
+	if err != nil {
+		return Plan{}, err
+	}
+	for _, name := range opts.Without {
+		switch {
+		case slices.Contains(opts.Selected, name):
+			return Plan{}, fmt.Errorf("%s is both named to start and left out", name)
+		case name == proxyService && p.Services[name].Name != "":
+			// Nothing depends on it, but up starts it for the repos.
+		case !slices.Contains(every, name):
+			return Plan{}, fmt.Errorf("can't leave out %s: %s doesn't depend on it", name, strings.Join(opts.Selected, ", "))
+		}
+	}
+	all, err := o.closure(opts)
 	if err != nil {
 		return Plan{}, err
 	}
 	plan := Plan{Services: all}
+	for _, name := range every {
+		if !slices.Contains(all, name) {
+			plan.Skipped = append(plan.Skipped, name)
+		}
+	}
 	for _, name := range all {
 		if p.IsRepo(name) && p.RunMode(name) == project.RunHost {
 			plan.Repos = append(plan.Repos, name)
@@ -98,6 +151,7 @@ func (o *Orchestrator) Plan(selected []string) (Plan, error) {
 			plan.Repos = append(plan.Repos, name)
 		}
 	}
+	plan.Proxy = o.needsProxy(plan.Repos) && !slices.Contains(all, proxyService) && !slices.Contains(opts.Without, proxyService)
 	return plan, nil
 }
 
@@ -109,7 +163,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	if len(opts.Selected) == 0 {
 		return errors.New("nothing selected")
 	}
-	plan, err := o.Plan(opts.Selected)
+	plan, err := o.Plan(opts)
 	if err != nil {
 		return err
 	}
@@ -171,6 +225,15 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 		}
 	}
 
+	// compose starts what depends_on lists unless told not to. With
+	// --no-deps it still starts the named services in order, waiting for
+	// the health checks between them.
+	var flags []string
+	if len(plan.Skipped) > 0 {
+		flags = append(flags, "--no-deps")
+		o.noteSkipped(plan.Skipped)
+	}
+
 	before := o.containerIDs(windows)
 	// The rebuilt services start last, recreated from their new images
 	// even where compose would keep the old container, as podman-compose
@@ -178,7 +241,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	rest := slices.DeleteFunc(slices.Clone(plan.Compose), func(name string) bool { return slices.Contains(rebuild, name) })
 	if len(rest) > 0 {
 		fmt.Fprintf(o.Log, "Starting containers: %s\n", strings.Join(rest, ", "))
-		if err := o.composeUp(rest); err != nil {
+		if err := o.composeUp(rest, flags...); err != nil {
 			return err
 		}
 	}
@@ -186,6 +249,13 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 		fmt.Fprintf(o.Log, "Recreating containers: %s\n", strings.Join(rebuild, ", "))
 		if err := o.composeUp(rebuild, "--no-deps", "--force-recreate"); err != nil {
 			return err
+		}
+	}
+	if plan.Proxy {
+		// On its own and without its dependencies, so a port that is
+		// taken doesn't keep the repos from starting.
+		if err := o.composeUp([]string{proxyService}, "--no-deps"); err != nil {
+			fmt.Fprintf(o.Log, "warning: the proxy didn't start, so http://<repo>.localhost won't answer; free the port it needs, or change its ports in compose.yml, and run `neptuno up -d proxy`: %v\n", err)
 		}
 	}
 	after := o.containerIDs(windows)
@@ -230,6 +300,32 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 		return nil
 	}
 	return o.attach()
+}
+
+// needsProxy reports whether the project's reverse proxy serves any of
+// repos: compose.yml has it, and the Caddyfile a site for the repo.
+func (o *Orchestrator) needsProxy(repos []string) bool {
+	if _, ok := o.Project.Services[proxyService]; !ok {
+		return false
+	}
+	sites, _ := o.proxySites(nil)
+	return slices.ContainsFunc(repos, func(repo string) bool { return len(proxy.URLs(sites, repo, nil)) > 0 })
+}
+
+// noteSkipped says which dependencies aren't started, and which of them
+// still run from before, since up never stops anything.
+func (o *Orchestrator) noteSkipped(skipped []string) {
+	fmt.Fprintf(o.Log, "Leaving out dependencies: %s\n", strings.Join(skipped, ", "))
+	out, err := o.Runner.Output(o.Project.Root, "docker", "compose", "ps", "--services", "--status", "running")
+	if err != nil {
+		return
+	}
+	up := strings.Fields(out)
+	still := slices.DeleteFunc(slices.Clone(skipped), func(name string) bool { return !slices.Contains(up, name) })
+	if len(still) > 0 {
+		fmt.Fprintf(o.Log, "note: still running from before: %s; if nothing else needs them, stop them with `neptuno down %s`\n",
+			strings.Join(still, ", "), strings.Join(still, " "))
+	}
 }
 
 // rebuildTargets checks that every selected name has an image compose

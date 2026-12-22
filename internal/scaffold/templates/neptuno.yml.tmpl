@@ -10,6 +10,10 @@ default_env: local
 #   locke:
 #     mcp:             # MCP servers the repo serves, and the path of each
 #       hyperdrive: /_hyperdrive/mcp
+#   shop:
+#     envs:
+#       integration:   # with `neptuno env use shop=integration`, start only
+#         depends_on: [valkey]   # these, not what compose.yml lists; [] for none
 
 # hooks:
 #   before_up: scripts/before_up.sh

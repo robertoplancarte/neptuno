@@ -52,7 +52,7 @@ type ServiceStatus struct {
 	// MCPHealth is what a quick request to each of them found, by ID,
 	// while the service runs.
 	MCPHealth map[string]mcp.Health
-	// DependsOn lists the direct dependencies.
+	// DependsOn lists the direct dependencies, in the env a repo uses.
 	DependsOn []string
 	// Build is true when compose builds the service's image from a
 	// Dockerfile, so `neptuno rebuild` can rebuild it.
@@ -153,10 +153,8 @@ func (o *Orchestrator) Status() []ServiceStatus {
 		s.Progress = progress[name]
 		if s.Repo {
 			s.RunMode = p.RunMode(name)
-			if s.RunMode == project.RunHost {
-				s.DependsOn = p.Config.Repos[name].DependsOn
-			}
 			s.Env = st.EnvFor(name, p.Config.DefaultEnv)
+			s.DependsOn = p.DependenciesIn(name, s.Env)
 			s.Envs = env.Resolver{Dir: p.Path("environments")}.Configs(name, p.Config.DefaultEnv, s.Env)
 			s.Window = windows[name]
 			if list, ok := o.supervisor().Processes(name); ok {

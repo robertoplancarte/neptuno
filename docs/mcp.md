@@ -46,7 +46,7 @@ folder how the project works, in formats more than one tool reads:
 | `.claude/agents/<repo>.md` | Claude Code | each repo's subagent |
 | `.claude/commands/<repo>-<cmd>.md` | Claude Code | a wrapper per command a repo ships, run by its subagent |
 | `.claude/commands/record.md` | Claude Code | `/record <what you're working on>`, which [records](testing.md#recordings) the project integration tests in `tests/` that show it |
-| `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo`, `neptuno-record-tests` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
+| `.claude/skills/<name>/SKILL.md` | Claude Code, and other tools that support Agent Skills | `neptuno-add-repo`, `neptuno-debug-service`, `neptuno-delegate-to-repo`, `neptuno-partial-start`, `neptuno-record-tests` and `neptuno-system-tests`: step-by-step guides loaded only when a task needs one |
 
 They are yours to edit: add your team's conventions to `AGENTS.md` and your
 own skills next to Neptuno's. `neptuno mcp sync` writes any that are

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 
 func newUpCommand() *cobra.Command {
 	var (
-		all, detach, noSecretsPrompt bool
-		set                          []string
+		all, detach, noSecretsPrompt, noDeps bool
+		set, without                         []string
 	)
 	cmd := &cobra.Command{
 		Use:   "up [service...]",
@@ -31,12 +32,21 @@ func newUpCommand() *cobra.Command {
 			"With no arguments inside a repo's folder (such as repos/api or\n" +
 			"dockerfiles/api), starts that repo. Elsewhere with no arguments, shows a\n" +
 			"menu of the repos and services in compose.yml.\n" +
+			"--without leaves out dependencies you don't need now, such as a backend\n" +
+			"that runs elsewhere, and whatever only they need; --no-deps leaves out all\n" +
+			"of them. To leave them out whenever a repo uses some env, list what it\n" +
+			"needs there in neptuno.yml, as repos.<repo>.envs.<env>.depends_on.\n\n" +
 			"Containers start with docker compose. Each repo gets a window in the\n" +
 			"project's tmux session with a pane for each line of its Procfile, so one\n" +
 			"process exiting leaves the others running, and Neptuno then attaches to it.\n\n" +
+			"The proxy starts too when a repo has a site in the Caddyfile, so\n" +
+			"http://<repo>.localhost answers; --without proxy leaves it out.\n\n" +
 			"First, for every *.local.env.example the started repos and services have\n" +
 			"whose *.local.env is missing or lacks keys, it asks for the values in a\n" +
 			"terminal, or writes placeholders without one (see `neptuno secrets`).",
+		Example: "  neptuno up web                  # web and everything it depends on\n" +
+			"  neptuno up web --without api    # all but api and what only api needs\n" +
+			"  neptuno up web --no-deps        # web alone, and the proxy",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
 			if err != nil {
@@ -53,14 +63,20 @@ func newUpCommand() *cobra.Command {
 				return err
 			}
 
-			selected, err := chooseServices(cmd, o.Project, args, all)
+			selected, err := chooseServices(cmd, o, args, all, without, noDeps)
 			if errors.Is(err, tui.ErrCancelled) {
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			plan, err := o.Plan(selected)
+			if all && len(args) == 0 {
+				if without, err = stillNeeded(o.Project, selected, without); err != nil {
+					return err
+				}
+			}
+			opts := orchestrate.UpOptions{Selected: selected, Without: without, NoDeps: noDeps, Set: extra, Detach: detach, SecretsChecked: true}
+			plan, err := o.Plan(opts)
 			if err != nil {
 				return err
 			}
@@ -70,25 +86,48 @@ func newUpCommand() *cobra.Command {
 				}
 				return err
 			}
-			return o.Up(orchestrate.UpOptions{Selected: selected, Set: extra, Detach: detach, SecretsChecked: true})
+			return o.Up(opts)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "start every repo and service without showing the menu")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "do not attach to the tmux session")
 	cmd.Flags().StringArrayVar(&set, "set", nil, "set KEY=value for this run, overriding env files, and fill it into *.local.env files that lack it (repeatable)")
+	cmd.Flags().StringSliceVar(&without, "without", nil, "dependencies to leave out this time, comma-separated, with whatever only they need")
+	cmd.Flags().BoolVar(&noDeps, "no-deps", false, "start only the named services, without their dependencies")
 	cmd.Flags().BoolVar(&noSecretsPrompt, "no-secrets-prompt", false, "don't ask for the secrets that *.local.env.example files list; write placeholders for missing keys")
 	return cmd
 }
 
+// stillNeeded is the part of without that selected, which is everything
+// else, still depends on. The rest is left out by not being selected.
+func stillNeeded(p *project.Project, selected, without []string) ([]string, error) {
+	every, err := p.Closure(selected)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, name := range without {
+		if _, ok := p.Services[name]; !ok && !p.IsRepo(name) {
+			return nil, fmt.Errorf("unknown service %q", name)
+		}
+		if slices.Contains(every, name) || name == "proxy" {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
 // chooseServices picks what `up` starts: the named services, everything
-// with --all, the repo whose folder the user is in, or else the menu.
-func chooseServices(cmd *cobra.Command, p *project.Project, args []string, all bool) ([]string, error) {
+// with --all but the ones left out, the repo whose folder the user is in, or
+// else the menu.
+func chooseServices(cmd *cobra.Command, o *orchestrate.Orchestrator, args []string, all bool, without []string, noDeps bool) ([]string, error) {
+	p := o.Project
 	repos, services := p.Selectable()
 	switch {
 	case len(args) > 0:
 		return args, nil
 	case all:
-		return append(repos, services...), nil
+		return slices.DeleteFunc(append(repos, services...), func(name string) bool { return slices.Contains(without, name) }), nil
 	}
 	if name := serviceFromFolder(cmd, p); name != "" {
 		return []string{name}, nil
@@ -108,7 +147,10 @@ func chooseServices(cmd *cobra.Command, p *project.Project, args []string, all b
 		Repos:       repos,
 		Services:    services,
 		Preselected: st.LastUp,
-		Closure:     p.Closure,
+		Closure: func(sel []string) ([]string, error) {
+			plan, err := o.Plan(orchestrate.UpOptions{Selected: sel, Without: without, NoDeps: noDeps})
+			return plan.Starts(), err
+		},
 	})
 }
 
