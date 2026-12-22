@@ -431,7 +431,8 @@ func (m *dashboard) rightLines(height, width int) []string {
 	case onFolder:
 		text = m.folderPanel(folder, width)
 	case m.onProject && m.tab == tabInfo:
-		text = m.projectPanel()
+		text = m.projectPanel(width)
+		isDetails = m.confirm == ""
 	case m.onProject && m.tab == tabLazygit:
 		text = m.projectLazygitText()
 	case m.onProject && m.tab == tabLogs:

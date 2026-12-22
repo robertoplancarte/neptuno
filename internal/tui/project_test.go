@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/robertoplancarte/neptuno/internal/mcp"
 	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 )
@@ -29,7 +31,7 @@ func TestProjectBoxIsSelectable(t *testing.T) {
 		t.Error("api still shows as under the cursor while the Project box has it")
 	}
 	view := m.View()
-	for _, want := range []string{"Repos", "1 of 2 running", "Services", "1 of 1 running", "postgres", "docs", "u starts everything"} {
+	for _, want := range []string{"2 of 3 running", "◆ Repos       ● api", "○ docs", "◇ Services    ● postgres", "u up all"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("project panel missing %q:\n%s", want, view)
 		}
@@ -145,8 +147,8 @@ func TestProjectPanelListsMCPServers(t *testing.T) {
 	m.rows[0].MCPHealth = map[string]mcp.Health{"api-tools": mcp.Up}
 	m.mcp = &orchestrate.MCPSummary{Servers: 1, ProjectFileCurrent: false, Desktop: true}
 	m.onProject = true
-	panel := m.projectPanel()
-	for _, want := range []string{"api-tools", "http://api.localhost/mcp", "answering", ".mcp.json is out of date; m writes it", "in Claude desktop"} {
+	panel := ansi.Strip(m.projectPanel(80))
+	for _, want := range []string{"⇄ MCP         ● api-tools\n", "http://api.localhost/mcp", "✗ Claude Code  .mcp.json is out of date; press m", "✓ Claude desktop\n"} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("panel missing %q:\n%s", want, panel)
 		}
@@ -207,5 +209,30 @@ func TestProjectBoxLazygitTab(t *testing.T) {
 	found = false
 	if text := m.projectLazygitText(); !strings.Contains(text, "brew install lazygit") {
 		t.Errorf("without lazygit:\n%s", text)
+	}
+}
+
+func TestProjectPanelGroups(t *testing.T) {
+	m := newTestDashboard()
+	m.opts.Root, m.opts.Session = "/p/acme", "neptuno-acme"
+	m.hostWarnings = []string{"an old overmind runs"}
+	m.rows[0].Processes[1].Status = "exited"
+	m.rows[1].ClaudeSince = []time.Time{m.now()}
+	want := `acme  ● 2 of 3 running
+
+` + warningMark + `an old overmind runs
+
+◆ Repos       ● api  partial
+              ○ docs ` + m.claudeMark(m.rows[1]) + `
+
+◇ Services    ● postgres
+
+⇄ MCP         none; declare them in neptuno.yml under repos.<repo>.mcp
+
+▤ Folder      /p/acme
+▸ Session     neptuno-acme
+`
+	if got := ansi.Strip(m.projectPanel(80)); got != want {
+		t.Errorf("panel =\n%s\nwant\n%s", got, want)
 	}
 }

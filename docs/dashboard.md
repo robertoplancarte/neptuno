@@ -107,10 +107,12 @@ stopping it keeps the last run's logs until it starts again.
 ## The Project box
 
 `↑` from the first repo, or `←` `→` past the lists, puts the cursor on the
-**Project** box. The right panel then covers the whole project: every repo
-and service with its state, how many are running, each MCP server the repos
-declare and whether it answers, and whether `.mcp.json` and Claude desktop
-are set up. Its keys act on everything at once, in the background, so the
+**Project** box. The right panel's Info tab then covers the whole project, in
+groups like a repo's: how many repos and services are running, each one with
+a dot for its state, each MCP server the repos declare and whether it
+answers, whether Claude Code (`.mcp.json`) and Claude desktop are set up to
+use them, and the project's folder and session. As in a repo's, a state is
+spelled out only when it isn't simply running or stopped. Its keys act on everything at once, in the background, so the
 dashboard stays up:
 
 | Key | Does |

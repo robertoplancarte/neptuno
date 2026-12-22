@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/robertoplancarte/neptuno/internal/orchestrate"
 	"github.com/robertoplancarte/neptuno/internal/proxy"
 )
 
@@ -180,104 +181,135 @@ func (m *dashboard) projectActions() []menuAction {
 	return list
 }
 
-// projectPanel is the right panel's Info tab for the Project box: the
-// repos, the services and the MCP servers, and what pressing s would do.
-func (m *dashboard) projectPanel() string {
-	var lines []string
-	add := func(label, value string) {
-		lines = append(lines, labelStyle.Render(fmt.Sprintf("%-11s", label))+value)
+// projectPanel is the right panel's Info tab for the Project box, for a
+// panel of width columns: the repos, the services and the MCP servers, in
+// groups like a row's details, and what pressing s would do.
+func (m *dashboard) projectPanel(width int) string {
+	l := &infoLines{width: width}
+
+	head := nameStyle.Render(m.opts.Project)
+	if n := len(m.rows); n > 0 {
+		head += "  " + upCount(m.runningCount(), n)
 	}
-	lines = append(lines, nameStyle.Render(m.opts.Project))
+	l.line(head)
+
 	if m.confirm == projectAction {
-		lines = append(lines, "",
+		l.group()
+		for _, s := range []string{
 			warnStyle.Render("Stop everything?"),
 			"This stops every repo's processes and every container, as",
-			"  neptuno down "+strings.Join(m.allNames(), " "),
+			"  neptuno down " + strings.Join(m.allNames(), " "),
 			"Containers are stopped, not removed, so their data stays. The dashboard",
 			"keeps running.",
 			"",
-			keyStyle.Render("y")+" stops everything · any other key cancels",
-			"")
+			keyStyle.Render("y") + " stops everything · any other key cancels",
+		} {
+			l.line(s)
+		}
 	}
+
+	l.group()
+	for _, w := range m.hostWarnings {
+		l.line(warningLine(w))
+	}
+
+	var repos, svcs []orchestrate.ServiceStatus
+	for _, r := range m.rows {
+		if r.Repo {
+			repos = append(repos, r)
+		} else {
+			svcs = append(svcs, r)
+		}
+	}
+	m.projectRows(l, titleRepos, repos, "none yet; press n to add one")
+	m.projectRows(l, titleServices, svcs, "none")
+
+	l.group()
+	m.projectMCP(l)
+
+	l.group()
 	if m.opts.Root != "" {
-		add("Folder", m.opts.Root)
+		l.add(titleFolder, m.opts.Root)
 	}
 	if m.opts.Session != "" {
-		add("Session", m.opts.Session)
+		l.add(titleSession, m.opts.Session)
 	}
+	return strings.Join(l.lines, "\n") + "\n"
+}
 
-	// Names pad to one width, so the states line up in a column.
-	nameW := 0
-	for _, r := range m.rows {
-		nameW = max(nameW, len(r.Name))
+// upCount says how many of n are running, green when all are.
+func upCount(up, n int) string {
+	text := fmt.Sprintf("%d of %d running", up, n)
+	switch up {
+	case 0:
+		return labelStyle.Render("○ " + text)
+	case n:
+		return okStyle.Render("● " + text)
 	}
-	var repos, svcs []string
-	repoUp, svcUp := 0, 0
-	for _, r := range m.rows {
-		state := fmt.Sprintf("%-*s  ", nameW, r.Name) + stateStyle(r).Render(m.stateLabel(r))
-		if r.Repo {
-			repos = append(repos, state)
-			if r.Running() {
-				repoUp++
-			}
-		} else {
-			svcs = append(svcs, state)
-			if r.Running() {
-				svcUp++
-			}
-		}
-	}
-	list := func(title string, up int, names []string) {
-		lines = append(lines, "")
-		if len(names) == 0 {
-			add(title, labelStyle.Render("none"))
-			return
-		}
-		add(title, fmt.Sprintf("%d of %d running", up, len(names)))
-		for _, n := range names {
-			add("", n)
-		}
-	}
-	list("Repos", repoUp, repos)
-	list("Services", svcUp, svcs)
+	return warnStyle.Render("●") + " " + text
+}
 
-	lines = append(lines, "")
-	servers := 0
+// projectRows adds a group with a line for each of rows, or none.
+func (m *dashboard) projectRows(l *infoLines, title string, rows []orchestrate.ServiceStatus, none string) {
+	l.group()
+	if len(rows) == 0 {
+		l.add(title, labelStyle.Render(none))
+	}
+	for _, r := range rows {
+		l.add(title, m.projectRow(r))
+		title = ""
+	}
+}
+
+// projectRow is a repo or service with a dot for its state, which is
+// spelled out unless it simply runs or is stopped.
+func (m *dashboard) projectRow(r orchestrate.ServiceStatus) string {
+	label, state := m.stateLabel(r), r.State()
+	dot, word, _ := strings.Cut(label, " ")
+	line := stateStyle(r).Render(dot) + " " + colorClaude(m.withClaude(r.Name, r), r)
+	if state == "running" {
+		return line
+	}
+	if state == "stopped" {
+		return stateStyle(r).Render(dot) + " " + colorClaude(m.withClaude(labelStyle.Render(r.Name), r), r)
+	}
+	return line + "  " + stateStyle(r).Render(word)
+}
+
+// projectMCP adds the MCP servers the repos declare, and where they are set
+// up.
+func (m *dashboard) projectMCP(l *infoLines) {
+	title := titleMCP
 	for _, r := range m.rows {
 		for _, srv := range r.MCP {
-			label := ""
-			if servers == 0 {
-				label = "MCP"
+			if srv.HostURL == "" {
+				l.add(title, srv.ID()+"  "+labelStyle.Render("no Caddyfile site"))
+			} else {
+				l.add(title, serverLabel(r, srv.ID()))
+				l.add("", "  "+hyperlink(proxy.Link{URL: srv.HostURL}))
 			}
-			servers++
-			url := labelStyle.Render("no Caddyfile site")
-			if srv.HostURL != "" {
-				url = hyperlink(proxy.Link{URL: srv.HostURL}) + "  " + healthLabel(r, srv.ID())
-			}
-			add(label, srv.ID()+"  "+url)
+			title = ""
 		}
 	}
-	if servers == 0 {
-		add("MCP", labelStyle.Render("no repo declares one; add them to neptuno.yml under repos.<repo>.mcp"))
+	if title != "" {
+		l.text(title, "none; declare them in neptuno.yml under repos.<repo>.mcp")
 	}
-	if s := m.mcp; s != nil && s.Servers > 0 {
-		file := okStyle.Render("✓") + " .mcp.json is current"
-		if !s.ProjectFileCurrent {
-			file = warnStyle.Render("✗") + " .mcp.json is out of date; m writes it"
+	s := m.mcp
+	if s == nil || s.Servers == 0 {
+		return
+	}
+	title = titleClients
+	mark := func(ok bool, name, fix string) {
+		if ok {
+			l.add(title, okStyle.Render("✓")+" "+name)
+		} else {
+			l.add(title, warnStyle.Render("✗")+" "+name+"  "+warnStyle.Render(fix))
 		}
-		desktop := okStyle.Render("✓") + " in Claude desktop"
-		if !s.Desktop {
-			desktop = warnStyle.Render("✗") + " not in Claude desktop; run neptuno mcp desktop"
-		}
-		add("", file)
-		add("", desktop)
+		title = ""
 	}
-	for _, w := range m.hostWarnings {
-		lines = append(lines, warningLine(w))
-	}
-	lines = append(lines, "",
-		labelStyle.Render("u starts everything · s stops everything · r restarts every repo · ] for all actions"))
-	return strings.Join(lines, "\n") + "\n"
+	l.group()
+	mark(s.ProjectFileCurrent, "Claude Code", ".mcp.json is out of date; press m")
+	mark(s.Desktop, "Claude desktop", "not set up; run neptuno mcp desktop")
 }
 
 // projectTabText is the Project box's Env tab, which belongs to repos.
