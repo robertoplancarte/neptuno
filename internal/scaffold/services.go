@@ -44,9 +44,11 @@ type Service struct {
 	// one that is missing.
 	Files map[string]string
 	// OptIn services start unchecked in the init menu and are left out
-	// when init runs without --services. `neptuno add` adds one when a
-	// stack option it picks needs it.
+	// when init runs without --services.
 	OptIn bool
+	// OnDemand services are added by `neptuno add` to a project that left
+	// them out, when a stack option it picks needs them.
+	OnDemand bool
 }
 
 // Proxy is the Caddy reverse proxy, which every project gets: it is what
@@ -410,6 +412,7 @@ SMTP_PORT=1025
 		Address:     "hook0:8081",
 		Hosts:       []string{"localhost:8081", "http://hook0.localhost"},
 		Requires:    []string{"postgres", "mailpit"},
+		OptIn:       true,
 		Compose: `# Hook0 webhook server: the API, a worker that delivers webhooks, the
 # dashboard at http://hook0.localhost, and a one-off step that creates the
 # "neptuno" organization and application.
@@ -499,7 +502,7 @@ HOOK0_APPLICATION_ID=0e070000-0000-4000-8000-000000000002
 		Description: "Playwright browsers for every repo's browser tests, and a browser Claude can drive over MCP",
 		Address:     "playwright:3000",
 		Hosts:       []string{"http://playwright.localhost/mcp"},
-		OptIn:       true,
+		OnDemand:    true,
 		Compose: `# Playwright runs the browsers every repo shares, so no repo's image needs
 # its own. Tests connect to its server at ws://playwright:3000/ (repos get
 # PLAYWRIGHT_SERVER_URL), and Claude Code drives a browser through its MCP
@@ -575,10 +578,11 @@ func DefaultServiceNames() []string {
 	return names
 }
 
-// IsOptIn reports whether name is one of the opt-in services.
-func IsOptIn(name string) bool {
+// IsOnDemand reports whether name is a service `neptuno add` adds when a
+// repo needs it.
+func IsOnDemand(name string) bool {
 	s, ok := lookupService(name)
-	return ok && s.OptIn
+	return ok && s.OnDemand
 }
 
 // ErrUnknownService is returned for a name that isn't in DefaultServices.

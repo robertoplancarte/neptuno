@@ -15,7 +15,7 @@ repos:
 Claude Code runs on your machine in the project folder, so it reaches the
 server through Caddy, at `http://locke.localhost/_hyperdrive/mcp`, from
 `.mcp.json` in the project root; the repos' subagents get the same servers.
-The opt-in `playwright` service's browser is added the same way, with no
+The `playwright` service's browser is added the same way, with no
 declaration (see [Browser testing with Playwright](testing.md)).
 That covers Claude in the dashboard, in any terminal and in the Claude
 desktop app's Code tab. A repo's app that calls another repo's server from

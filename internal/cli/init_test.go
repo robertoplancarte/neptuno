@@ -169,11 +169,11 @@ func TestInitMenu(t *testing.T) {
 	pickServices = func(opts tui.ChecklistOptions) ([]string, error) {
 		offered = append(offered, opts.Names)
 		if len(offered) == 1 {
-			if strings.Join(opts.Preselected, ",") != "postgres,valkey,s3,s3-manager,mailpit,hook0" {
-				t.Errorf("new project preselects %v, want every default but the opt-in playwright", opts.Preselected)
+			if strings.Join(opts.Preselected, ",") != "postgres,valkey,s3,s3-manager,mailpit,playwright" {
+				t.Errorf("new project preselects %v, want every default but the opt-in hook0", opts.Preselected)
 			}
-			if !slices.Contains(opts.Names, "playwright") {
-				t.Errorf("new project menu %v does not offer playwright", opts.Names)
+			if !slices.Contains(opts.Names, "hook0") {
+				t.Errorf("new project menu %v does not offer hook0", opts.Names)
 			}
 			return []string{"postgres"}, nil
 		}

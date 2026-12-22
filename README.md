@@ -14,7 +14,7 @@ everything it writes is a plain file you can read and edit.
   Procfile processes in tmux panes that are real terminals, so Ctrl-C,
   debuggers and REPLs work.
 - **Shared services included.** PostgreSQL 18, Valkey 8, S3-compatible
-  storage, a mail catcher, webhooks and (opt-in) Playwright browsers, behind
+  storage, a mail catcher, Playwright browsers and (opt-in) webhooks, behind
   a Caddy proxy at `http://<repo>.localhost`.
 - **New apps in one line.** Stacks for Rails, Node, Go and Python clone a
   repo or generate a new app inside its container, so you don't need Ruby

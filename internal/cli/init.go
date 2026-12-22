@@ -32,7 +32,7 @@ func newInitCommand() *cobra.Command {
 			"shared services you choose: " + strings.Join(scaffold.ServiceNames(), ", ") + ".\n" +
 			"The new folder is a git repository so repos can be added as submodules.\n\n" +
 			"In a terminal, init shows a checklist of the services, all checked but\n" +
-			"playwright, which is opt-in.\n" +
+			"hook0, which is opt-in.\n" +
 			"Pass --services to choose without it, as in scripts; services that a chosen\n" +
 			"one needs are added too.\n\n" +
 			"Run in an existing project, with no name or with the project's folder, init\n" +

@@ -26,10 +26,12 @@ func (f *fakeRunner) Attach(dir, name string, args ...string) error { return nil
 func (f *fakeRunner) LookPath(string) error                         { return nil }
 
 // newAdder scaffolds a fresh project with `neptuno init`.
+// newAdder adds to a project that left playwright out.
 func newAdder(t *testing.T) (*Adder, *fakeRunner) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "acme")
-	if _, err := scaffold.Init(scaffold.Options{Name: "acme", Dir: dir}); err != nil {
+	services := []string{"postgres", "valkey", "s3", "s3-manager", "mailpit"}
+	if _, err := scaffold.Init(scaffold.Options{Name: "acme", Dir: dir, Services: services}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := project.Load(dir)
@@ -288,7 +290,7 @@ func TestAddWithPlaywrightAddsTheService(t *testing.T) {
 		}
 	}
 
-	// A repo without the option leaves an opt-in service out.
+	// A repo without the option leaves playwright out.
 	a2, _ := newAdder(t)
 	if err := a2.Add(Options{Name: "shop", Stack: "rails"}); err != nil {
 		t.Fatal(err)

@@ -5,14 +5,13 @@
 ```sh
 neptuno init acme
 cd acme
-neptuno compose up -d  # Caddy, PostgreSQL 18, Valkey 8, SeaweedFS, S3 Manager, Mailpit, Hook0
+neptuno compose up -d  # Caddy, PostgreSQL 18, Valkey 8, SeaweedFS, S3 Manager, Mailpit, Playwright
 ```
 
 In a terminal, `neptuno init` first shows a checklist of the shared
-services, all checked but the opt-in Playwright: uncheck the ones the project
-doesn't need. Services a
-chosen one needs come along (Hook0 brings PostgreSQL and Mailpit). Scripts pass
-`--services` to skip the checklist:
+services, all checked but Hook0, the webhook server: uncheck the ones the
+project doesn't need. Services a chosen one needs come along (Hook0 brings
+PostgreSQL and Mailpit). Scripts pass `--services` to skip the checklist:
 
 ```sh
 neptuno init acme --services postgres,valkey
@@ -29,7 +28,7 @@ alone. `neptuno init --services hook0` does the same without the checklist.
 
 ```
 acme/
-├── compose.yml      # yours to edit: proxy, postgres, valkey, s3, mailpit, hook0
+├── compose.yml      # yours to edit: proxy, postgres, valkey, s3, mailpit, playwright
 ├── Caddyfile        # yours to edit: one http://<repo>.localhost block per repo
 ├── neptuno.yml      # optional project config
 ├── AGENTS.md        # tells coding agents in this folder how the project works
@@ -54,8 +53,8 @@ acme/
 | Object storage | `chrislusf/seaweedfs` | `localhost:8333`, `s3.localhost` |
 | Object storage UI | `cloudlena/s3manager` | `s3-manager.localhost` |
 | Mail catcher | `axllent/mailpit:v1` | SMTP `localhost:1025`, inbox `localhost:8025`, `mailpit.localhost` |
-| Webhooks | `hook0/hook0-api`, `hook0/hook0-output-worker`, `hook0/hook0-frontend` | API `localhost:8081`, dashboard `hook0.localhost` |
-| Browsers (opt-in) | `mcr.microsoft.com/playwright` | tests `ws://playwright:3000/`, MCP `playwright.localhost/mcp`, Trace Viewer `playwright.localhost/trace/` |
+| Webhooks (opt-in) | `hook0/hook0-api`, `hook0/hook0-output-worker`, `hook0/hook0-frontend` | API `localhost:8081`, dashboard `hook0.localhost` |
+| Browsers | `mcr.microsoft.com/playwright` | tests `ws://playwright:3000/`, MCP `playwright.localhost/mcp`, Trace Viewer `playwright.localhost/trace/` |
 
 [Hook0](https://www.hook0.com) keeps its tables in their own schemas of the
 shared `postgres` database, which is why that service is PostgreSQL 18: Hook0
