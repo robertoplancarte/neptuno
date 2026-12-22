@@ -378,7 +378,7 @@ func (m *dashboard) tabTitle() string {
 	for _, i := range m.tabOrder() {
 		name := tabNames[i]
 		if i == tabClaude && m.claudeHasKeys() {
-			name += " (" + claudeReleaseKeys + " to leave)"
+			name += " (" + claudeRelease + " to leave)"
 		}
 		if i == m.tab {
 			parts = append(parts, tabActive.Render(name))
@@ -506,7 +506,7 @@ func (m *dashboard) keyBar(width int) string {
 			keys[0] = [2]string{"enter", "talk to Claude"}
 		}
 		if m.claudeHasKeys() {
-			keys = [][2]string{{"esc / " + claudeRelease + " / click outside", "back to the dashboard"}, {"other keys", "go to Claude Code"}}
+			keys = [][2]string{{claudeRelease + " / click outside", "back to the dashboard"}, {"other keys", "go to Claude Code"}}
 		}
 		if m.confirm == projectAction {
 			keys = [][2]string{{"y", "stop everything"}, {"any other key", "cancels"}}

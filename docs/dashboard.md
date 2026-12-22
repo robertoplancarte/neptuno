@@ -130,9 +130,10 @@ Their output goes to the Project box's Logs tab and to every service's.
 The Project box's first tab, **Claude**, before Info, runs Claude Code inside
 the dashboard, in the project folder, in a terminal drawn in the right panel
 and sized to it. The dashboard opens on it with Claude started and holding the
-keyboard: every key goes to Claude until `esc` or `ctrl+]` gives the keyboard
-back to the dashboard (so `esc` doesn't reach Claude). Claude keeps running in the tab while you work elsewhere in the
-dashboard, and `c` from anywhere, or `enter` on the tab, returns to it. When
+keyboard: every key goes to Claude, `esc` included, until `ctrl+]`, or a click
+outside Claude, gives the keyboard back to the dashboard. Claude keeps running
+in the tab while you work elsewhere in the dashboard, where `esc` doesn't quit
+while it runs (`q` does), and `c` from anywhere, or `enter` on the tab, returns to it. When
 it quits, `enter` starts a new one. Without `claude` installed, the dashboard
 opens on the repos instead.
 
@@ -143,7 +144,7 @@ back. A repo's Lazygit tab still opens lazygit in `repos/<repo>`.
 
 The mouse works too. A click on a row, a box or a tab goes there, and the
 wheel moves through a list or scrolls the right panel. A click anywhere
-outside Claude gives the keyboard back to the dashboard, as `esc` does,
+outside Claude gives the keyboard back to the dashboard, as `ctrl+]` does,
 and goes to what you clicked; a click in Claude's panel hands it the keyboard
 again, or starts it. While the dashboard has the mouse, hold `shift` (`option`
 in macOS Terminal and iTerm2) to select text with it.
