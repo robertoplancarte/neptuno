@@ -51,6 +51,7 @@ func NewRootCommand() *cobra.Command {
 		newHostExecCommand(),
 		newContainerExecCommand(),
 		newPaneDiedCommand(),
+		newClaudeHookCommand(),
 		newProcRunCommand(),
 		newDoctorCommand(),
 	)

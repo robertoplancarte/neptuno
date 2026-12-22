@@ -462,3 +462,52 @@ func TestDashboardProbesMCPSparingly(t *testing.T) {
 		t.Errorf("after f, probed %d times, want 2", n)
 	}
 }
+
+func TestDashboardMarksReposClaudeWorksIn(t *testing.T) {
+	m := newTestDashboard()
+	now := m.now()
+	rows := dashboardRows()
+	rows[0].ClaudeSince = []time.Time{now.Add(-3 * time.Minute)}
+	rows[1].ClaudeSince = []time.Time{now.Add(-2 * time.Minute), now.Add(-time.Minute)}
+	_, cmd := m.Update(statusMsg(rows))
+	if cmd == nil || !m.spinning {
+		t.Error("the icon doesn't turn")
+	}
+	api, docs := m.claudeMark(rows[0]), m.claudeMark(rows[1])
+	if api == "" || !strings.HasSuffix(docs, "2") {
+		t.Fatalf("marks %q and %q", api, docs)
+	}
+	for _, width := range []int{60, 140} { // the plain list, and the panels
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		view := ansi.Strip(m.View())
+		if !strings.Contains(view, "api "+api) || !strings.Contains(view, "docs "+docs) {
+			t.Errorf("width %d: no icons next to the repos:\n%s", width, view)
+		}
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "working for 3m") {
+		t.Errorf("Info doesn't say how long Claude has worked:\n%s", view)
+	}
+	if out := ansi.Strip(RenderStatus(rows)); !strings.Contains(out, "api "+claudeIcon) {
+		t.Errorf("status:\n%s", out)
+	}
+	m.Update(statusMsg(dashboardRows()))
+	if view := ansi.Strip(m.View()); strings.Contains(view, "api "+api) {
+		t.Errorf("the icon stays once Claude is done:\n%s", view)
+	}
+}
+
+func TestColorClaudeFindsAnyFrame(t *testing.T) {
+	old := claudeStyle
+	claudeStyle = lipgloss.NewStyle().SetString("<").Transform(func(s string) string { return "[" + s + "]" })
+	t.Cleanup(func() { claudeStyle = old })
+	r := orchestrate.ServiceStatus{ClaudeSince: make([]time.Time, 12)}
+	for _, f := range claudeFrames {
+		got := colorClaude("  api "+string(f)+"12  ● running", r)
+		if !strings.Contains(got, string(f)+"12]  ● running") {
+			t.Errorf("frame %c: %q", f, got)
+		}
+	}
+	if line := "  api  ● running"; colorClaude(line, orchestrate.ServiceStatus{}) != line {
+		t.Error("colors a repo Claude isn't in")
+	}
+}

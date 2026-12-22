@@ -62,6 +62,9 @@ type ServiceStatus struct {
 	// Progress is what a running `neptuno up` is doing to the service's
 	// container, such as pulling or building its image, or nil.
 	Progress *Progress
+	// ClaudeSince is when each of Claude's subagents at work in the repo
+	// started, oldest first. It is empty when none are.
+	ClaudeSince []time.Time
 	// Warnings explain stopped processes that could not start because
 	// their port or server pid file was taken, and by what.
 	Warnings []string
@@ -138,6 +141,7 @@ func (o *Orchestrator) Status() []ServiceStatus {
 	st, _ := state.Load(p.Root)
 	sites, published := o.proxySites(containers)
 	progress := readProgress(p.Root)
+	claude := readClaudeWork(p.Root)
 	servers, _ := mcp.Servers(p, sites, published)
 
 	var out []ServiceStatus
@@ -153,6 +157,7 @@ func (o *Orchestrator) Status() []ServiceStatus {
 		s.Progress = progress[name]
 		if s.Repo {
 			s.RunMode = p.RunMode(name)
+			s.ClaudeSince = claude[name]
 			s.Env = st.EnvFor(name, p.Config.DefaultEnv)
 			s.DependsOn = p.DependenciesIn(name, s.Env)
 			s.Envs = env.Resolver{Dir: p.Path("environments")}.Configs(name, p.Config.DefaultEnv, s.Env)

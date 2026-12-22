@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -346,6 +347,9 @@ func (m *dashboard) startClaude(cols, rows int) tea.Cmd {
 	// The arguments, such as --continue, are for the first Claude only.
 	args := m.opts.ClaudeArgs
 	m.opts.ClaudeArgs = nil
+	if s := m.opts.ClaudeSettings; s != "" && !hasSettings(args) {
+		args = append([]string{"--settings", s}, args...)
+	}
 	t, err := startClaudeTerm(claudeCommand(args...), dir, cols, rows)
 	if err != nil {
 		m.message = warnStyle.Render("start Claude Code failed: " + err.Error())
@@ -353,6 +357,14 @@ func (m *dashboard) startClaude(cols, rows int) tea.Cmd {
 	}
 	m.claudeTab, m.claudeFocus, m.claudeErr = t, true, nil
 	return t.wait()
+}
+
+// hasSettings says args already give claude its --settings, which it takes
+// once.
+func hasSettings(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		return a == "--settings" || strings.HasPrefix(a, "--settings=")
+	})
 }
 
 // claudeSize is the room the right panel gives Claude.
