@@ -819,7 +819,7 @@ func (m *dashboard) compactView() string {
 	} else if it, ok := m.currentTraceFolder(); ok {
 		b.WriteString("\n" + m.folderPanel(it, max(40, m.width)) + "\n")
 	} else if m.onProject {
-		b.WriteString("\n" + m.projectPanel())
+		b.WriteString("\n" + m.projectPanel(m.width))
 	} else if m.onAddRepo {
 		b.WriteString("\n" + addRepoHelp + "\n")
 	} else if r, ok := m.current(); ok {
