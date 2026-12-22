@@ -289,6 +289,16 @@ class NeptunoReporter {
 module.exports = NeptunoReporter;
 `
 
+// prepareSharedTests makes sure tests/ has what its tests need and that git
+// ignores it.
+func (o *Orchestrator) prepareSharedTests() error {
+	notes, err := scaffold.PrepareSharedTests(o.Project.Root)
+	for _, n := range notes {
+		fmt.Fprintln(o.Log, n)
+	}
+	return err
+}
+
 // SharedRun is how a command of the integration tests in SharedTestsDir
 // runs: in the playwright service, in /tests, after installing
 // package.json's packages there the first time. A command that starts with
@@ -296,7 +306,7 @@ module.exports = NeptunoReporter;
 // folder, and neptuno's reporter, which it writes first, as it does the
 // files tests/ starts with that it lacks.
 func (o *Orchestrator) SharedRun(command []string) ([]string, error) {
-	if _, err := scaffold.WriteSharedTestsFiles(o.Project.Root); err != nil {
+	if err := o.prepareSharedTests(); err != nil {
 		return nil, err
 	}
 	if len(command) >= 3 && command[0] == "npx" && command[1] == "playwright" && command[2] == "test" {

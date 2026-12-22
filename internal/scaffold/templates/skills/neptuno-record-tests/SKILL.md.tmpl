@@ -1,128 +1,135 @@
 ---
 name: neptuno-record-tests
-description: Write, find and record the project's integration tests, the Playwright specs in tests/ at the project root that drive the apps through a browser, and record them with neptuno record so the developer can replay each test step by step in the dashboard's Project Integration Tests list; promote tests to the pre-deployment check. Use when someone asks for integration or end-to-end tests (first ask whether they go here at the project level or in a repo's own suite, unless they said), describes a change and wants to see it work in the browser, asks to record, replay or re-run integration tests, or runs /record.
+description: Write and run integration tests that click through this project's apps in a real browser, across several repos, so the developer can see whether a change works without clicking around by hand. They are temporary Playwright specs in the git-ignored tests/ folder, replayed step by step in the dashboard. Use when someone asks for an integration, end-to-end, browser or multi-repo test, asks to check or show that a change works in the apps, asks to record, replay or re-run such tests, or runs /record.
 ---
 
-# Write and record the project integration tests in {{.Name}}
+# Integration tests while developing {{.Name}}
 
-The developer tells you what they're working on. You find the Playwright
-integration tests that exercise it, write the ones that are missing if
-they agree, and record them: `neptuno record` runs them and keeps every
-test's trace, passing or not, in a named folder. The dashboard's Project
-Integration Tests list shows that folder, and enter replays a test in
-Playwright's Trace Viewer: each step with a screenshot, the page before
-and after, console and network. The developer watches them to check things
-look as expected.
+The developer is changing one or more repos and wants to know whether it
+works, without clicking through the apps. You write a Playwright test that
+does the clicking, run it, and they replay it in the dashboard, each step
+with a screenshot, the page, the console and the network.
 
-## Where these tests live
+These tests are temporary. `tests/` at the project root is git-ignored:
+nothing in it is committed, shared or run by any CI. Write what helps now,
+change it freely, and don't polish it into a permanent suite.
 
-`tests/` at the project root holds them: `@playwright/test` specs that drive
-the project's apps together through a real browser, the way a person uses
-them. They are outside every repo on purpose, so no repo's CI runs them:
-they are for development. A few are promoted to a quick sanity check run
-before a deployment, by tagging them `@predeploy` (see below).
+## Is this the right place?
 
-- They run in the playwright service, in `/tests`, where the browsers are
-  and `http://<repo>.localhost` reaches each app.
-- Reach an app with `appURL("<repo>", "/path")` from `tests/support/apps.ts`,
-  never a hard-coded host: before a deployment, `<REPO>_URL` points it at
-  the deployed app.
-- `tests/playwright.config.ts` and `tests/package.json` are already set up;
-  keep `@playwright/test` at the version there.
-- Don't write these tests in a repo's own test suite (`test/system`,
-  `spec/`, `e2e/`), and don't add them to any CI workflow.
-- When the developer asks for an integration or end-to-end test without
-  saying where, ask first: a project-level test here in `tests/` (spans
-  the apps, runs only in development, replayable in the dashboard), or a
-  test in a repo's own suite (runs in its CI). Follow this skill only for
-  the first; for the second, hand the work to the repo's subagent (the
-  `neptuno-system-tests` skill covers browser tests there).
+- **Here,** without asking, when they want to see a change work, or the flow
+  crosses repos.
+- **In a repo's own suite** when the test should last: they want it in a
+  pull request, in CI, or as a regression test. Hand that to the repo's
+  subagent; `neptuno-system-tests` covers browser tests there.
+- If you can't tell which, ask in one short question.
 
-## 1. Understand the change
+## 1. Get ready
 
-Read what they said, then see what changed. For each repo,
-`git -C repos/<repo> status --short` and
-`git -C repos/<repo> diff <default branch>...HEAD --stat`, plus the
-uncommitted diff. The repos with changes are the apps the tests must
-drive.
+- Run `neptuno status`. Start the repos the flow visits, and `playwright`,
+  with `neptuno up -d <repo>... playwright`.
+- If `compose.yml` has no `playwright` service, offer to add it with
+  `neptuno init --services playwright`.
+- Neptuno creates `tests/package.json`, `tests/playwright.config.ts` and
+  `tests/support/apps.ts` if they are missing. Leave `@playwright/test` at
+  the version there: it must match the service.
 
-## 2. Find the tests that cover it
+## 2. Understand the change
 
-Look through `tests/**/*.spec.ts` for tests that visit the pages and flows
-the change touches: the routes the changed controllers, views and
-components serve (`neptuno exec <repo> -- bin/rails routes -g <name>`
-helps), the text, labels and buttons the change adds or touches, and test
-names that match what the developer described.
+Read what they said, then what changed in each repo:
+`git -C repos/<repo> status --short`, `git -C repos/<repo> diff`, and
+`git -C repos/<repo> diff <default branch>...HEAD`. Work out the flow a
+person would follow to see it, and which apps it passes through. If the
+flow isn't clear, ask what they expect to see.
 
-Keep the list short: the tests a person would want to watch, usually under
-ten. Name each with its file and line, such as `checkout.spec.ts:12`, and
-say in a few words what it shows.
+Look at the tests already there. Search tools skip git-ignored files, so
+list them with
+`find tests -name '*.spec.ts' -not -path '*/node_modules/*'`, and read
+them by path. Reuse or change one that covers the flow.
 
-## 3. Show the list and offer what's missing
+## 3. Write the test
 
-Before running anything, show the developer the tests you'd record and the
-parts of their change no test walks through. Offer to write a test for
-each gap. If they say yes, write it in `tests/`, next to the tests of the
-same area (one spec file per flow, such as `tests/checkout/saved-cards.spec.ts`):
+One spec per flow, such as `tests/checkout/saved-cards.spec.ts`:
 
 ```ts
 import { test, expect } from "@playwright/test";
 import { appURL } from "../support/apps";
 
-test("pays with a saved card", async ({ page }) => {
-  await page.goto(appURL("shop", "/checkout"));
-  await page.getByRole("radio", { name: "Visa ending in 4242" }).check();
-  await page.getByRole("button", { name: "Pay" }).click();
-  await expect(page.getByText("Paid")).toBeVisible();
+test("a card saved in the shop shows up in the admin", async ({ page }) => {
+  const email = `dev-${Date.now()}@example.com`;
+
+  await test.step("save a card in the shop", async () => {
+    await page.goto(appURL("shop", "/signup"));
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Sign up" }).click();
+    await page.getByRole("button", { name: "Save card" }).click();
+    await expect(page.getByText("Card saved")).toBeVisible();
+  });
+
+  await test.step("find it in the admin", async () => {
+    await page.goto(appURL("admin", `/customers?email=${email}`));
+    await expect(page.getByText("Visa ending in 4242")).toBeVisible();
+  });
 });
 ```
 
-Walk through the flow the developer wants to see, as a person would, with
-an assertion on what should be on the page at each step. Prefer roles,
-labels and text over CSS selectors. Set up the data a test needs through
-the apps themselves (sign up, create the record) or a seed command the repo
-already has, so tests don't depend on each other. Tell the developer which
-files you added; they decide whether to commit them.
+- Reach each app with `appURL("<repo>", "/path")`, never a hard-coded host.
+- Wrap each part of the flow in `test.step`, so the replay reads as a story,
+  and check what should be on the page at the end of each.
+- Find things as a person does: roles, labels and text, not CSS selectors.
+  Take them from the views and components, or look at the live page with
+  the `playwright` MCP server if you have it. Don't guess them.
+- Wait with `expect(...).toBeVisible()` and the like, never a fixed sleep.
+  For work that crosses repos through a job or webhook, give that one
+  `expect` a longer `timeout`.
+- Make the data the test needs through the apps, or with a seed command a
+  repo has, using unique values so it can run again. It is the
+  developer's own development database: don't reset or empty it.
+- Sign in as a development user the repos' seeds create. If there is none,
+  sign up in the test, or ask. Put a sign-in several specs share in
+  `tests/support/`.
+- Mail lands in Mailpit, at `http://mailpit.localhost`, which a test can
+  open to follow a confirmation link.
+- A repo can be using a remote backend: check its env in `neptuno status`.
+  A test then writes to that shared environment, so ask first.
 
-## 4. Record
-
-Pick a short recording name from the work, such as `saved-cards`, unless
-the developer named one, and record the tests by file and line:
+## 4. Run it until it tells the truth
 
 ```sh
-neptuno record saved-cards --about "Paying with a saved card" checkout/saved-cards.spec.ts checkout.spec.ts:12
+neptuno retest tests checkout/saved-cards.spec.ts      # paths are relative to tests/
+neptuno retest tests checkout/saved-cards.spec.ts:12   # one test
+```
+
+When it fails, work out which it is before changing anything:
+
+- **The test is wrong** (a label, a missing wait, bad data): fix it and run
+  it again.
+- **The app is wrong:** that is what the test is for. If you are making the
+  change, fix the code in the repo and run it again. If the developer only
+  asked for a test, tell them what broke and where, and let them choose.
+
+Never loosen or remove a check to make it pass. For a page that doesn't
+load at all, use the `neptuno-debug-service` skill.
+
+## 5. Record it for the developer
+
+```sh
+neptuno record saved-cards --about "A saved card reaches the admin" checkout/saved-cards.spec.ts
 neptuno record saved-cards        # the same tests again, after the code changes
 ```
 
-- Paths are relative to `tests/`. `--about` says what the recording shows;
-  the dashboard displays it.
-- Recording with other tests replaces the recording's tests and traces.
-- It installs `tests/package.json` in the service the first time, and adds
-  `--trace on` and a reporter that saves each test's name, result, location
-  and tags; don't add them yourself.
-- Every test it runs also goes to that test's history, with the commit the
-  project and repos are at, so the developer can compare runs as the code
-  changes. `neptuno retest tests <file:line>...` re-runs single tests into
-  their history without a recording.
-- It prints how many traces it kept. None means no test ran: check the
-  paths before trying again.
+Name the recording after the work. It appears in the dashboard's Project
+Integration Tests list, where `enter` replays a test, `r` runs it again and
+`h` compares its runs by commit. Keep it to the few tests worth watching.
+Recording other tests under a name replaces that recording. `neptuno record`
+sets up tracing itself, so don't add `--trace` or a reporter. If it keeps
+no traces, no test ran: check the paths.
 
-## 5. Report
+## 6. Report
 
-Tell the developer the recording's name, that it is in the
-dashboard's Project Integration Tests list (enter on a test replays it, h shows its history),
-and which tests it holds. If tests failed, say which, with the failure each
-one's trace shows, but don't change the code to make them pass unless they
-ask: the point is for them to see what the code does now.
+Say in a few lines: what the test does, whether it passed, the recording's
+name, and for a failure, the step and what the page showed. Mention what no
+test checks. Say so if you didn't get it to run.
 
-## Promoting a test to the pre-deployment check
-
-Only when the developer asks: add the `@predeploy` tag, and keep the test
-quick and independent of data only development has.
-
-```ts
-test("pays with a saved card", { tag: "@predeploy" }, async ({ page }) => {
-```
-
-`npm run predeploy` in `tests/` runs only those, with `<REPO>_URL` set to
-the deployed apps, such as `SHOP_URL=https://staging.shop.example.com`.
+When the work is done, offer to delete the specs you wrote. If one turned
+out worth keeping, offer to move it into the suite of the repo it tests
+most, since nothing in `tests/` is committed.

@@ -25,7 +25,7 @@ func recordingTraces() ([]orchestrate.Trace, error) {
 		{Recording: "saved-cards", Repo: "api", Test: "CheckoutTest#test_paying_by_card", Result: "failed", Location: "test/system/checkout_test.rb:12",
 			Failure: `expected to find text "Paid" in "Card declined"`, File: "CheckoutTest_test_paying_by_card.zip",
 			Finished: time.Date(2026, 10, 30, 13, 55, 0, 0, time.Local), Duration: 2300 * time.Millisecond, Size: 48 << 10,
-			Tags: []string{"@predeploy"}},
+			Tags: []string{"@smoke"}},
 	}, nil
 }
 
@@ -128,7 +128,7 @@ func TestDashboardListsRecordings(t *testing.T) {
 	}
 	view = ansi.Strip(m.View())
 	for _, want := range []string{"Recording  saved-cards", "Card declined", "test/system/checkout_test.rb:12", "ran 2.3s", "48 KB",
-		"tests/recordings/saved-cards/api/CheckoutTest_test_paying_by_card.zip", "@predeploy (runs before deployments)", "enter open in Trace Viewer"} {
+		"tests/recordings/saved-cards/api/CheckoutTest_test_paying_by_card.zip", "@smoke", "enter open in Trace Viewer"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("trace panel missing %q:\n%s", want, view)
 		}
