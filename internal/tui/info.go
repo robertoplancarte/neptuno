@@ -20,6 +20,7 @@ const (
 	titleDepends   = "→ Depends on"
 	titleVolumes   = "▤ Volumes"
 	titleMCP       = "⇄ MCP"
+	titleClaude    = claudeIcon + " Claude"
 
 	iconDirty = "±"
 
@@ -91,12 +92,19 @@ func (m *dashboard) details(r orchestrate.ServiceStatus, width int) string {
 	})
 
 	l.group()
+	title := titleClaude
+	for _, since := range r.ClaudeSince {
+		l.add(title, claudeStyle.Render("working")+labelStyle.Render(" for "+elapsed(m.now().Sub(since))))
+		title = ""
+	}
+
+	l.group()
 	for _, w := range r.Warnings {
 		l.line(warningLine(w))
 	}
 
 	l.group()
-	title := titleURL
+	title = titleURL
 	for _, u := range r.URLs {
 		l.add(title, hyperlink(u))
 		title = ""

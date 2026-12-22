@@ -231,3 +231,20 @@ func TestKeyBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeStartsWithSettings(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--continue"}, "args:--settings {} --continue"},
+		{[]string{"--settings", "mine"}, "args:--settings mine"},
+	} {
+		fakeClaude(t)
+		m := newTestDashboard()
+		m.opts.Root, m.opts.ClaudeSettings, m.opts.ClaudeArgs = t.TempDir(), "{}", tt.args
+		m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+		pump(t, m, key(m, "c"), tt.want)
+		m.claudeTab.stop()
+	}
+}

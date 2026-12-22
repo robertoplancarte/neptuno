@@ -19,6 +19,13 @@ and loads the project again when `neptuno.yml`, `compose.yml` or `repos/`
 change, so a repo added from the dashboard or the shell shows up without
 restarting it.
 
+A turning orange `✻` after a repo's name means Claude is working there: the
+[repo's subagent](claude-code.md#a-subagent-per-repo) is running a task, in
+the background or not. `✻2` means two are, and the row's Info tab says for how
+long. It covers the Claude the dashboard runs, not one you start elsewhere,
+and work the main session does in a repo itself doesn't show. An agent you
+stop by hand can stay marked until Claude's next turn ends.
+
 While `neptuno up` gets containers going, from the dashboard or a shell, each
 service it starts shows what is happening instead of `stopped`: `pulling`
 (with layers done, such as `pulling 3/7`, when one image pulls alone),

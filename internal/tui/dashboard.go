@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,6 +84,9 @@ type DashboardOptions struct {
 	StartClaude bool
 	// ClaudeArgs go to claude when the Claude tab starts it the first time.
 	ClaudeArgs []string
+	// ClaudeSettings is the --settings JSON claude starts with, which has it
+	// report the repos its subagents work in. Empty passes none.
+	ClaudeSettings string
 }
 
 type (
@@ -204,6 +208,60 @@ var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 const spinInterval = 120 * time.Millisecond
 
+// claudeStyle is Claude's orange.
+var claudeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("173"))
+
+// claudeIcon marks a repo Claude is working in, and claudeFrames are how it
+// turns, as Claude Code's own does.
+const claudeIcon = "✻"
+
+var claudeFrames = []rune("✢✶✻✽✻✶")
+
+// claudeMark is the icon after a repo's name while Claude's subagents work
+// in it, with how many when there are several, or "".
+func (m *dashboard) claudeMark(r orchestrate.ServiceStatus) string {
+	n := len(r.ClaudeSince)
+	if n == 0 {
+		return ""
+	}
+	mark := claudeIcon
+	// `neptuno status`, printed once, gets a still one.
+	if m.opts.Status != nil {
+		i := m.now().UnixMilli() / (2 * spinInterval.Milliseconds())
+		mark = string(claudeFrames[i%int64(len(claudeFrames))])
+	}
+	if n > 1 {
+		mark += strconv.Itoa(n)
+	}
+	return mark
+}
+
+// withClaude is a repo's name followed by its claudeMark, if it has one.
+func (m *dashboard) withClaude(name string, r orchestrate.ServiceStatus) string {
+	if mark := m.claudeMark(r); mark != "" {
+		return name + " " + mark
+	}
+	return name
+}
+
+// colorClaude colors the claudeMark in r's padded line, so columns line up.
+// It looks for any frame, since the icon may have turned since the line was
+// made.
+func colorClaude(line string, r orchestrate.ServiceStatus) string {
+	if len(r.ClaudeSince) == 0 {
+		return line
+	}
+	start := strings.IndexAny(line, string(claudeFrames))
+	if start < 0 {
+		return line
+	}
+	end := start + len(claudeIcon)
+	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+		end++
+	}
+	return line[:start] + claudeStyle.Render(line[start:end]) + line[end:]
+}
+
 func newDashboard(opts DashboardOptions) *dashboard {
 	if opts.Refresh == 0 {
 		opts.Refresh = 2 * time.Second
@@ -249,7 +307,8 @@ func (m *dashboard) refresh() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// spin schedules the next spinner frame while any row is busy.
+// spin schedules the next spinner frame while any row is busy, or Claude
+// works in it.
 func (m *dashboard) spin() tea.Cmd {
 	if m.spinning || !m.anyBusy() {
 		return nil
@@ -260,7 +319,7 @@ func (m *dashboard) spin() tea.Cmd {
 
 func (m *dashboard) anyBusy() bool {
 	for _, r := range m.rows {
-		if r.Progress != nil && r.State() == r.Progress.Phase {
+		if len(r.ClaudeSince) > 0 || r.Progress != nil && r.State() == r.Progress.Phase {
 			return true
 		}
 	}
@@ -846,6 +905,7 @@ func (m *dashboard) table() string {
 			// Color the state after padding, so escapes don't skew columns.
 			state := cells[1]
 			line = strings.Replace(line, state, stateStyle(r).Render(state), 1)
+			line = colorClaude(line, r)
 			if r.Repo {
 				// ENV is the last column, so it can be colored in place.
 				envs := cells[len(cells)-1]
@@ -962,6 +1022,7 @@ func (m *dashboard) repoCells(r orchestrate.ServiceStatus) []string {
 	if len(r.MCP) > 0 {
 		name += " (mcp)"
 	}
+	name = m.withClaude(name, r)
 	return []string{name, m.stateLabel(r), procs, branch, commit, date, plainEnvList(r)}
 }
 

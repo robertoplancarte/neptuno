@@ -47,6 +47,12 @@ spells this out. `neptuno add`, `neptuno up`, `neptuno mcp sync` and
 `neptuno claude sync` write a missing one and keep it up to date, and never
 overwrite one you edited, so add a repo's own conventions to it.
 
+While a repo's subagent works, the dashboard's Repos list shows `✻` next to the
+repo. Claude Code reports it through hooks that the dashboard passes with
+`--settings` when it starts Claude, on top of your own settings; if you pass
+your own `--settings` after `--`, the dashboard leaves its hooks out and shows
+no icon.
+
 ## A repo's own commands, skills and agents
 
 Repos often ship Claude Code content of their own in `repos/<repo>/.claude/`,

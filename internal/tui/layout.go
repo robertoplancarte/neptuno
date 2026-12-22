@@ -316,7 +316,7 @@ func (m *dashboard) listLines(idx []int, height, width int) []string {
 		}
 		// Color the state dot and word after padding, so columns line up.
 		line := strings.Replace(plain, c[1], stateStyle(r).Render(c[1]), 1)
-		lines = append(lines, line)
+		lines = append(lines, colorClaude(line, r))
 	}
 	return lines
 }
@@ -356,7 +356,7 @@ func (m *dashboard) volumeLines(height, width int) []string {
 
 // listCells is a row's columns in the left panels.
 func (m *dashboard) listCells(r orchestrate.ServiceStatus) []string {
-	cells := []string{r.Name, m.stateLabel(r)}
+	cells := []string{m.withClaude(r.Name, r), m.stateLabel(r)}
 	if !r.Repo {
 		return append(cells, strings.Join(r.Ports, " "))
 	}

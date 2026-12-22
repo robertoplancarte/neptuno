@@ -123,6 +123,7 @@ func dashboardHere(o *orchestrate.Orchestrator, claudeArgs []string) error {
 		CommitsBetween:   func(repo, from, to string) ([]string, error) { return live.get().CommitsBetween(repo, from, to) },
 		StartClaude:      true,
 		ClaudeArgs:       claudeArgs,
+		ClaudeSettings:   orchestrate.ClaudeSettings(o.Neptuno, o.Project.Root),
 	})
 }
 
