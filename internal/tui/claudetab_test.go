@@ -168,15 +168,12 @@ func TestClaudeTabRunsClaudeInThePanel(t *testing.T) {
 		t.Fatal("enter did not go back to the running Claude")
 	}
 
-	// esc gives the keyboard back too.
-	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if m.claudeFocus || m.claudeTab.exited() {
-		t.Fatalf("esc: focus %t, exited %t", m.claudeFocus, m.claudeTab.exited())
+	// esc in the dashboard doesn't quit it while Claude runs.
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlCloseBracket})
+	if cmd := key(m, "esc"); cmd != nil || !strings.Contains(m.message, "q quits both") {
+		t.Fatalf("esc outside Claude: cmd %v, message %q", cmd != nil, m.message)
 	}
 	key(m, "enter")
-	if !m.claudeFocus {
-		t.Fatal("enter after esc did not go back to the running Claude")
-	}
 
 	// When Claude quits, the tab says so and enter starts it again.
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -247,4 +244,21 @@ func TestClaudeStartsWithSettings(t *testing.T) {
 		pump(t, m, key(m, "c"), tt.want)
 		m.claudeTab.stop()
 	}
+}
+
+func TestEscGoesToClaude(t *testing.T) {
+	claudeCommand = func(...string) *exec.Cmd {
+		return exec.Command("sh", "-c", `stty raw -echo; echo ready; dd bs=1 count=1 2>/dev/null | od -An -tx1; sleep 5`)
+	}
+	t.Cleanup(func() { claudeCommand = defaultClaudeCommand })
+	m := newTestDashboard()
+	m.opts.Root = t.TempDir()
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	cmd := pump(t, m, key(m, "c"), "ready")
+	defer m.claudeTab.stop()
+	key(m, "esc")
+	if !m.claudeHasKeys() {
+		t.Error("esc took the keyboard from Claude")
+	}
+	pump(t, m, cmd, "1b")
 }

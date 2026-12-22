@@ -575,6 +575,12 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "q", "esc", "ctrl+c":
+		// An esc meant for Claude, which uses it, must not end it along
+		// with the dashboard.
+		if key == "esc" && m.claudeTab != nil && !m.claudeTab.exited() {
+			m.message = "Claude Code is running: c goes to it, q quits both"
+			return m, nil
+		}
 		return m, tea.Quit
 	case "tab", "right", "l":
 		// Jump to the next list on the left that has rows, where the
