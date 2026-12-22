@@ -12,7 +12,7 @@ import (
 
 func TestInitCreatesLayout(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "acme")
-	if _, err := Init(Options{Name: "acme", Dir: dir}); err != nil {
+	if _, err := Init(Options{Name: "acme", Dir: dir, Services: ServiceNames()}); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 

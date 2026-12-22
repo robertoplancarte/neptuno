@@ -140,7 +140,7 @@ func (a *Adder) Add(opts Options) error {
 		return err
 	}
 	services := stack.ServicesFor(data)
-	if err := a.addOptInServices(services); err != nil {
+	if err := a.addOnDemandServices(services); err != nil {
 		return err
 	}
 	if err := a.backfillSharedEnv(services); err != nil {
@@ -260,16 +260,16 @@ func (a *Adder) addComposeService(name string, services, volumes []string) error
 	return nil
 }
 
-// addOptInServices adds the opt-in shared services, such as playwright,
-// that the repo needs and compose.yml lacks, as `neptuno init --services`
-// would: a chosen stack option asking for one is the opt-in.
-func (a *Adder) addOptInServices(services []string) error {
+// addOnDemandServices adds the shared services, such as playwright, that a
+// chosen stack option needs and the project left out, as
+// `neptuno init --services` would.
+func (a *Adder) addOnDemandServices(services []string) error {
 	if _, err := os.Stat(a.Project.Path("compose.yml")); err != nil {
 		return nil // no compose.yml to add them to
 	}
 	var missing []string
 	for _, s := range services {
-		if _, ok := a.Project.Services[s]; !ok && scaffold.IsOptIn(s) {
+		if _, ok := a.Project.Services[s]; !ok && scaffold.IsOnDemand(s) {
 			missing = append(missing, s)
 		}
 	}

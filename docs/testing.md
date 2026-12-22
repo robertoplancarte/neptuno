@@ -8,10 +8,10 @@ neptuno exec shop -- bin/rails test:system
 ```
 
 Browsers are big, so instead of putting them in every repo's image Neptuno
-runs them once, in an opt-in `playwright` service on the
-`mcr.microsoft.com/playwright` image. `neptuno add` with the `playwright`
-option adds it to `compose.yml`, the `Caddyfile` and
-`environments/_shared/base.env` when the project lacks it, as
+runs them once, in a `playwright` service on the
+`mcr.microsoft.com/playwright` image. New projects have it unless you uncheck
+it. `neptuno add` with the `playwright` option adds it to `compose.yml`, the
+`Caddyfile` and `environments/_shared/base.env` when the project lacks it, as
 `neptuno init --services playwright` does. The container runs two servers:
 
 - `playwright run-server` at `ws://playwright:3000/`, which test suites

@@ -75,18 +75,33 @@ func TestAddHook0WarnsAboutOldPostgres(t *testing.T) {
 	}
 }
 
-func TestPlaywrightIsOptIn(t *testing.T) {
-	if slices.Contains(DefaultServiceNames(), "playwright") || !slices.Contains(ServiceNames(), "playwright") || !IsOptIn("playwright") || IsOptIn("postgres") {
-		t.Fatalf("defaults %v, all %v", DefaultServiceNames(), ServiceNames())
+func TestDefaultServices(t *testing.T) {
+	if got := strings.Join(DefaultServiceNames(), ","); got != "postgres,valkey,s3,s3-manager,mailpit,playwright" || !slices.Contains(ServiceNames(), "hook0") {
+		t.Fatalf("defaults %v, all %v", got, ServiceNames())
 	}
 	dir := filepath.Join(t.TempDir(), "acme")
 	if _, err := Init(Options{Name: "acme", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	if have, _ := ExistingServices(dir); slices.Contains(have, "playwright") {
-		t.Errorf("a new project got playwright without asking: %v", have)
+	if have, _ := ExistingServices(dir); slices.Contains(have, "hook0") || !slices.Contains(have, "playwright") {
+		t.Errorf("a new project got %v, want playwright and not hook0", have)
 	}
+	if env := read(t, filepath.Join(dir, "environments/_shared/base.env")); strings.Contains(env, "HOOK0_") {
+		t.Errorf("a project without hook0 got its variables:\n%s", env)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tests/playwright.config.ts")); err != nil {
+		t.Error("a new project has no tests/")
+	}
+}
 
+func TestAddPlaywright(t *testing.T) {
+	if !IsOnDemand("playwright") || IsOnDemand("postgres") {
+		t.Error("neptuno add should add playwright, and not postgres, when a repo needs it")
+	}
+	dir := filepath.Join(t.TempDir(), "acme")
+	if _, err := Init(Options{Name: "acme", Dir: dir, Services: []string{"postgres"}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "tests")); err == nil {
 		t.Error("a project without playwright got tests/")
 	}
