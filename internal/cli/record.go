@@ -132,7 +132,7 @@ func (e exitStatus) Error() string { return fmt.Sprintf("the tests exited with s
 // the command's exit status.
 func runAndKeep(o *orchestrate.Orchestrator, out io.Writer, repo string, command []string) ([]orchestrate.Trace, int, error) {
 	if repo == orchestrate.SharedTraces && !o.RecordingsServed() {
-		return nil, 0, errors.New("compose.yml's playwright service predates running the integration tests in tests/ in it; see Recordings in Neptuno's README to update it")
+		return nil, 0, errors.New("compose.yml's playwright service predates running the integration tests in tests/ in it; see docs/testing.md in Neptuno's repo to update it")
 	}
 	before := o.SnapshotTraces(repo)
 	status, err := runRecorded(o, orchestrate.RecordRun{Repo: repo, Command: command})

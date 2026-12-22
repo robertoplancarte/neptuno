@@ -309,7 +309,7 @@ func (m *dashboard) traceURL(t orchestrate.Trace) string {
 // cantOpen says why the Trace Viewer can't open t now, or "".
 func (m *dashboard) cantOpen(t orchestrate.Trace) string {
 	if t.Recording != "" && !m.recordingsServed {
-		return "compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see Recordings in Neptuno's README to update it"
+		return "compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see docs/testing.md in Neptuno's repo to update it"
 	}
 	return m.playwrightDown()
 }
@@ -638,7 +638,7 @@ func (m *dashboard) recordingPanel(it traceItem, name string, width int) string 
 	lines = append(lines, m.rerunLines(it.folder)...)
 	lines = lines[:len(lines)-1]
 	if !m.recordingsServed {
-		lines = append(lines, "", warningLine("compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see Recordings in Neptuno's README to update it"))
+		lines = append(lines, "", warningLine("compose.yml's playwright service predates recordings, so its Trace Viewer can't open them; see docs/testing.md in Neptuno's repo to update it"))
 	}
 	verb := "closes"
 	if m.collapsed[it.folder] {
