@@ -52,7 +52,7 @@ func moveTo(t *testing.T, m *dashboard, name string) {
 func TestDashboardListsVolumesOnTheLeft(t *testing.T) {
 	m := newVolumesDashboard(t)
 	view := m.View()
-	for _, want := range []string{"Volumes 3", "api_bundle", "● created", "postgres_data", "● external", "api_bundle  (in the Volumes list)"} {
+	for _, want := range []string{"Volumes 3", "api_bundle", "● created", "postgres_data", "● external", "▤ Volumes     api_bundle"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
 		}
