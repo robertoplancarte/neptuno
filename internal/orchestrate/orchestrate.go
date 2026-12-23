@@ -126,6 +126,9 @@ func (o *Orchestrator) Plan(opts UpOptions) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	if opts.Without, err = o.ticketWithout(opts, every); err != nil {
+		return Plan{}, err
+	}
 	for _, name := range opts.Without {
 		switch {
 		case slices.Contains(opts.Selected, name):

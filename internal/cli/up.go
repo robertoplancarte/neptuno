@@ -30,8 +30,9 @@ func newUpCommand() *cobra.Command {
 		Short: "Pick services and start them with their dependencies",
 		Long: "Starts the chosen repos and services plus everything they depend on.\n\n" +
 			"With no arguments inside a repo's folder (such as repos/api or\n" +
-			"dockerfiles/api), starts that repo. Elsewhere with no arguments, shows a\n" +
-			"menu of the repos and services in compose.yml.\n" +
+			"dockerfiles/api), starts that repo. Elsewhere with no arguments, starts\n" +
+			"what the active ticket runs (see `neptuno ticket`), or without one shows\n" +
+			"a menu of the repos and services in compose.yml.\n" +
 			"--without leaves out dependencies you don't need now, such as a backend\n" +
 			"that runs elsewhere, and whatever only they need; --no-deps leaves out all\n" +
 			"of them. To leave them out whenever a repo uses some env, list what it\n" +
@@ -118,8 +119,8 @@ func stillNeeded(p *project.Project, selected, without []string) ([]string, erro
 }
 
 // chooseServices picks what `up` starts: the named services, everything
-// with --all but the ones left out, the repo whose folder the user is in, or
-// else the menu.
+// with --all but the ones left out, the repo whose folder the user is in, what
+// the active ticket runs, or else the menu.
 func chooseServices(cmd *cobra.Command, o *orchestrate.Orchestrator, args []string, all bool, without []string, noDeps bool) ([]string, error) {
 	p := o.Project
 	repos, services := p.Selectable()
@@ -131,6 +132,12 @@ func chooseServices(cmd *cobra.Command, o *orchestrate.Orchestrator, args []stri
 	}
 	if name := serviceFromFolder(cmd, p); name != "" {
 		return []string{name}, nil
+	}
+	if t, err := o.ActiveTicket(); err != nil {
+		return nil, err
+	} else if t != nil && len(t.Runs()) > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Using ticket %s: %s (pass names or --all to choose others)\n", t.Name, strings.Join(t.Runs(), ", "))
+		return t.Runs(), nil
 	}
 	switch {
 	case len(repos)+len(services) == 0:

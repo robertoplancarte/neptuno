@@ -63,7 +63,7 @@ uncommitted changes.
 | Key | Does |
 | --- | --- |
 | `↑` `↓` / `j` `k` | move |
-| `←` `→` / `h` `l` / `tab` | jump between the Project box and the repos, services, volumes and project integration tests lists |
+| `←` `→` / `h` `l` / `tab` | jump between the Project box and the tickets, repos, services, volumes and project integration tests lists |
 | `[` `]` | switch the right panel's tab |
 | `PgUp` `PgDn` / `ctrl+u` `ctrl+d` | scroll the right panel |
 | `space` | select rows; `a` selects all |
@@ -78,6 +78,7 @@ uncommitted changes.
 | `v` | open your `$EDITOR` (vim if unset) on the repo's folder, `repos/<repo>`; quit it to come back |
 | `m` | copy a repo's MCP URLs, or add its servers to Claude Code |
 | `n` | add a repo (see below) |
+| `t` | start a [ticket](#tickets-list) |
 | `/` | search the focused list, as in vim (see below) |
 | `q` | quit |
 
@@ -148,6 +149,25 @@ outside Claude gives the keyboard back to the dashboard, as `ctrl+]` does,
 and goes to what you clicked; a click in Claude's panel hands it the keyboard
 again, or starts it. While the dashboard has the mouse, hold `shift` (`option`
 in macOS Terminal and iTerm2) to select text with it.
+
+## Tickets list
+
+The **Tickets** list, between the Project box and the repos, has your
+[tickets](tickets.md), with `●` on the active one. The right panel shows the
+ticket's branch, what it runs, and for each repo it changes the branch it is on,
+uncommitted changes and how many commits aren't pushed.
+
+| Key | Does |
+| --- | --- |
+| `enter` | switch to the ticket: it first shows each repo's move and the databases it resets, then `y` goes ahead, and `o` also stops the running repos the ticket doesn't need |
+| `u` `s` | start or stop what the active ticket runs |
+| `e` | choose the repos the ticket changes and runs; on the active one, `enter` then applies it |
+| `d` | close the ticket: `y` keeps its branches, `b` deletes the merged ones |
+| `t` | start a new ticket, from anywhere in the dashboard |
+
+In the form, `space` changes what the ticket does with a repo: change and run
+it, run it unchanged, change it without running it, or leave it out when
+something depends on it. An empty list hides in a window under 24 lines.
 
 ## Adding a repo
 

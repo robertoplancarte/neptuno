@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/robertoplancarte/neptuno/internal/env"
 	"github.com/robertoplancarte/neptuno/internal/project"
@@ -37,6 +38,47 @@ type Ticket struct {
 	Branch string `yaml:"branch"`
 	// Change are the repos the ticket changes.
 	Change []string `yaml:"change"`
+	// Run are the repos and services `neptuno up` starts while the ticket
+	// is active, along with what they depend on. Nil means Change.
+	Run *[]string `yaml:"run,omitempty"`
+	// Without are dependencies `neptuno up` leaves out meanwhile.
+	Without []string `yaml:"without,omitempty"`
+}
+
+// Runs lists the repos and services the ticket runs.
+func (t Ticket) Runs() []string {
+	if t.Run != nil {
+		return *t.Run
+	}
+	return t.Change
+}
+
+// Extra lists what the ticket runs besides the repos it changes.
+func (t Ticket) Extra() []string { return minus(t.Runs(), t.Change) }
+
+// BranchOnly lists the repos the ticket changes but doesn't run.
+func (t Ticket) BranchOnly() []string { return minus(t.Change, t.Runs()) }
+
+// SetRun has the ticket run the repos it changes, but for branchOnly, and
+// extra.
+func (t *Ticket) SetRun(extra, branchOnly []string) {
+	runs := append(minus(t.Change, branchOnly), minus(extra, t.Change)...)
+	slices.Sort(runs)
+	runs = slices.Compact(runs)
+	t.Run = &runs
+	if slices.Equal(runs, slices.Sorted(slices.Values(t.Change))) {
+		t.Run = nil
+	}
+}
+
+func minus(list, drop []string) []string {
+	out := []string{}
+	for _, x := range list {
+		if !slices.Contains(drop, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // validName is a name that is safe as a folder.
@@ -87,6 +129,11 @@ func Load(root, name string) (Ticket, error) {
 	}
 	slices.Sort(t.Change)
 	t.Change = slices.Compact(t.Change)
+	for _, name := range t.Without {
+		if slices.Contains(t.Runs(), name) {
+			return t, fmt.Errorf("%s/%s/%s: %s is both run and left out", Dir, t.Name, file, name)
+		}
+	}
 	return t, nil
 }
 
@@ -121,29 +168,51 @@ func Save(root string, t Ticket) error {
 	if err != nil {
 		return err
 	}
-	head := "# The branch and the repos of this ticket. After changing it, run\n# `neptuno ticket use " + t.Name + "`.\n"
+	head := "# change: repos that get the branch. run: what `neptuno up` starts, if not\n" +
+		"# those. without: dependencies to leave out. After changing this, run\n" +
+		"# `neptuno ticket use " + t.Name + "`.\n"
 	if err := os.WriteFile(filepath.Join(Path(root, t.Name), file), append([]byte(head), b...), 0o644); err != nil {
 		return err
 	}
 	return WriteEnvs(root, t)
 }
 
-// WriteEnvs writes the env files the ticket's repos lack. It never changes
-// one that exists.
+// WriteEnvs writes the env files the ticket's repos lack, and removes those
+// of repos it no longer changes, whose databases they would keep resetting.
+// It never touches one the user edited.
 func WriteEnvs(root string, t Ticket) error {
+	paths, err := filepath.Glob(filepath.Join(Path(root, t.Name), "*.env"))
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		repo := strings.TrimSuffix(filepath.Base(path), ".env")
+		if slices.Contains(t.Change, repo) {
+			continue
+		}
+		if b, err := os.ReadFile(path); err == nil && string(b) == newEnv(t, repo) {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
+	}
 	for _, repo := range t.Change {
-		src := fmt.Sprintf(`# %[1]s's env while ticket %[2]s is active. These values beat every file in
+		if err := writeMissing(filepath.Join(Path(root, t.Name), repo+".env"), newEnv(t, repo)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newEnv is the env file a repo gets when it joins the ticket.
+func newEnv(t Ticket, repo string) string {
+	return fmt.Sprintf(`# %[1]s's env while ticket %[2]s is active. These values beat every file in
 # environments/, *.local.env included.
 
 # Each start of %[1]s's container drops its database, migrates and seeds it.
 # Delete this line, not the file, to keep its data.
 %[3]s=1
 `, repo, t.Name, ResetEnv)
-		if err := writeMissing(filepath.Join(Path(root, t.Name), repo+".env"), src); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func writeMissing(path, content string) error {

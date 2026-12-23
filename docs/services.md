@@ -23,6 +23,9 @@ them again. Run with no arguments inside a repo's folder under `environments/`,
 that repo. You need Docker or Podman (see [Podman](#podman)) and tmux 3.2 or
 newer installed.
 
+While a [ticket](tickets.md#what-a-ticket-runs) is active, `neptuno up` with no
+names starts what the ticket runs instead of showing the menu.
+
 ### Leaving out dependencies
 
 To save memory, start a repo without some of what it depends on, such as a

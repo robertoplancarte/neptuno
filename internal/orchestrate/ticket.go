@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robertoplancarte/neptuno/internal/project"
@@ -35,6 +36,13 @@ type TicketPlan struct {
 	// Ticket is the one to switch to, nil to only leave the active one.
 	Ticket *ticket.Ticket
 	Moves  []TicketMove
+
+	// Run is what the ticket runs, whether it changes it or not.
+	Run []string
+	// Others are repos that run and the ticket doesn't need. They are left
+	// running unless StopOthers.
+	Others     []string
+	StopOthers bool
 
 	stop []string
 	next *state.ActiveTicket
@@ -124,6 +132,144 @@ func (o *Orchestrator) ensureBranch(repo, branch, base string) error {
 	return err
 }
 
+// checkTicket reports what is wrong with a ticket's lists.
+func (o *Orchestrator) checkTicket(t ticket.Ticket) error {
+	if len(t.Change) == 0 {
+		return errors.New("a ticket changes at least one repo")
+	}
+	for _, repo := range t.Change {
+		if err := o.checkTicketRepo(repo); err != nil {
+			return err
+		}
+	}
+	for _, name := range append(slices.Clone(t.Runs()), t.Without...) {
+		if _, ok := o.Project.Services[name]; !ok && !o.Project.IsRepo(name) {
+			return fmt.Errorf("unknown repo or service %q", name)
+		}
+	}
+	for _, name := range t.Without {
+		if slices.Contains(t.Runs(), name) {
+			return fmt.Errorf("%s is both run and left out", name)
+		}
+	}
+	return nil
+}
+
+// EditTicket saves a ticket whose lists changed. SwitchTicket to it applies
+// them.
+func (o *Orchestrator) EditTicket(t ticket.Ticket) error {
+	slices.Sort(t.Change)
+	t.Change = slices.Compact(t.Change)
+	if err := o.checkTicket(t); err != nil {
+		return err
+	}
+	return ticket.Save(o.Project.Root, t)
+}
+
+// ActiveTicket is the active ticket, or nil without one, or when its folder
+// is gone.
+func (o *Orchestrator) ActiveTicket() (*ticket.Ticket, error) {
+	st, err := state.Load(o.Project.Root)
+	if err != nil || st.Ticket == nil || !ticket.Exists(o.Project.Root, st.Ticket.Name) {
+		return nil, err
+	}
+	t, err := ticket.Load(o.Project.Root, st.Ticket.Name)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// ticketWithout is opts.Without plus the dependencies the active ticket
+// leaves out, of those in every, which the selection depends on.
+func (o *Orchestrator) ticketWithout(opts UpOptions, every []string) ([]string, error) {
+	t, err := o.ActiveTicket()
+	if err != nil || t == nil {
+		return opts.Without, err
+	}
+	out := slices.Clone(opts.Without)
+	for _, name := range t.Without {
+		_, known := o.Project.Services[name]
+		needed := slices.Contains(every, name) || name == proxyService && known
+		if needed && !slices.Contains(opts.Selected, name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// TicketInfo is a ticket in a list of them.
+type TicketInfo struct {
+	ticket.Ticket
+	Active bool
+	// Err says why its ticket.yml can't be used.
+	Err error
+}
+
+// Tickets lists the project's tickets by name. The active one is listed even
+// when its files are gone, so it can be closed.
+func (o *Orchestrator) Tickets() ([]TicketInfo, error) {
+	root := o.Project.Root
+	names, err := ticket.List(root)
+	if err != nil {
+		return nil, err
+	}
+	st, err := state.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	var list []TicketInfo
+	seen := false
+	for _, name := range names {
+		t, err := ticket.Load(root, name)
+		active := st.Ticket != nil && st.Ticket.Name == name
+		seen = seen || active
+		list = append(list, TicketInfo{Ticket: t, Active: active, Err: err})
+	}
+	if st.Ticket != nil && !seen {
+		t := ticket.Ticket{Name: st.Ticket.Name, Branch: st.Ticket.Branch, Change: slices.Sorted(maps.Keys(st.Ticket.Return))}
+		list = append(list, TicketInfo{Ticket: t, Active: true, Err: fmt.Errorf("%s/%s is gone; close the ticket to go back", ticket.Dir, t.Name)})
+	}
+	return list, nil
+}
+
+// TicketRepo is how far a ticket is in one of the repos it changes.
+type TicketRepo struct {
+	Repo string
+	// On is the branch the repo is on now, or its commit.
+	On string
+	// HasBranch is false until the ticket's branch exists there.
+	HasBranch bool
+	// Dirty is true when the repo has uncommitted changes.
+	Dirty bool
+	// Unpushed counts the branch's commits no remote has, or is -1 when the
+	// repo has no remote.
+	Unpushed int
+	// Err says why its state is unknown.
+	Err error
+}
+
+// TicketRepos looks at the repos a ticket changes.
+func (o *Orchestrator) TicketRepos(t ticket.Ticket) []TicketRepo {
+	var list []TicketRepo
+	for _, repo := range t.Change {
+		r := TicketRepo{Repo: repo, Unpushed: -1}
+		if r.Err = o.checkTicketRepo(repo); r.Err == nil {
+			r.On, r.Err = o.head(repo)
+			r.HasBranch = o.hasRef(repo, "refs/heads/"+t.Branch)
+			changes, _ := o.repoGit(repo, "status", "--porcelain", "--untracked-files=no")
+			r.Dirty = changes != ""
+			if remotes, _ := o.repoGit(repo, "remote"); remotes != "" && r.HasBranch {
+				if n, err := o.repoGit(repo, "rev-list", "--count", "refs/heads/"+t.Branch, "--not", "--remotes"); err == nil {
+					r.Unpushed, _ = strconv.Atoi(n)
+				}
+			}
+		}
+		list = append(list, r)
+	}
+	return list
+}
+
 // NewTicket creates a ticket and its branch in every repo it changes,
 // without checking them out. from is what the new branches start at, each
 // repo's default branch when empty.
@@ -141,12 +287,10 @@ func (o *Orchestrator) NewTicket(t ticket.Ticket, from string) error {
 	slices.Sort(t.Change)
 	t.Change = slices.Compact(t.Change)
 
-	bases := map[string]string{}
-	for _, repo := range t.Change {
-		if err := o.checkTicketRepo(repo); err != nil {
-			return err
-		}
+	if err := o.checkTicket(t); err != nil {
+		return err
 	}
+	bases := map[string]string{}
 	for _, repo := range t.Change {
 		if url, err := o.repoGit(repo, "remote", "get-url", "origin"); err == nil && url != "" {
 			if _, err := o.repoGit(repo, "fetch", "--quiet", "origin"); err != nil {
@@ -190,10 +334,8 @@ func (o *Orchestrator) PlanTicket(name string) (TicketPlan, error) {
 		if err != nil {
 			return plan, err
 		}
-		for _, repo := range t.Change {
-			if err := o.checkTicketRepo(repo); err != nil {
-				return plan, err
-			}
+		if err := o.checkTicket(t); err != nil {
+			return plan, err
 		}
 		if err := ticket.WriteEnvs(p.Root, t); err != nil {
 			return plan, err
@@ -228,10 +370,29 @@ func (o *Orchestrator) PlanTicket(name string) (TicketPlan, error) {
 		_, supervised := o.supervisor().Processes(repo)
 		return supervised || slices.Contains(up, repo)
 	}
-	startable, _ := p.Selectable()
+	startable, services := p.Selectable()
+	if plan.Ticket != nil {
+		for _, name := range plan.Ticket.Runs() {
+			if slices.Contains(startable, name) || slices.Contains(services, name) {
+				plan.Run = append(plan.Run, name)
+			}
+		}
+		needed, err := p.ClosureWith(plan.Run, project.ClosureOptions{
+			Env:     func(repo string) string { return next.EnvFor(repo, p.Config.DefaultEnv) },
+			Without: plan.Ticket.Without,
+		})
+		if err != nil {
+			return plan, err
+		}
+		for _, repo := range p.Repos {
+			if running(repo) && !slices.Contains(needed, repo) && !slices.Contains(enter, repo) {
+				plan.Others = append(plan.Others, repo)
+			}
+		}
+	}
 
 	for _, repo := range enter {
-		m := TicketMove{Repo: repo, To: plan.Ticket.Branch, Start: slices.Contains(startable, repo)}
+		m := TicketMove{Repo: repo, To: plan.Ticket.Branch, Start: slices.Contains(plan.Run, repo)}
 		if m.From, err = o.head(repo); err != nil {
 			return plan, fmt.Errorf("%s: %w", repo, err)
 		}
@@ -247,6 +408,8 @@ func (o *Orchestrator) PlanTicket(name string) (TicketPlan, error) {
 			return plan, err
 		}
 		switch why := o.noFreshDB(repo); {
+		case !m.Start && slices.Contains(startable, repo):
+			m.Note = "the ticket doesn't run it"
 		case !m.Start:
 			m.Note = "compose.yml has no service for it, so it isn't started"
 		case wants && why != "":
@@ -279,7 +442,7 @@ func (o *Orchestrator) PlanTicket(name string) (TicketPlan, error) {
 			if err != nil {
 				return plan, err
 			}
-			m.Start = running(repo) && slices.Contains(startable, repo)
+			m.Start = (running(repo) || slices.Contains(plan.Run, repo)) && slices.Contains(startable, repo)
 			if wants && o.noFreshDB(repo) == "" {
 				if m.Start {
 					m.ResetDB = true
@@ -293,7 +456,7 @@ func (o *Orchestrator) PlanTicket(name string) (TicketPlan, error) {
 
 	var dirty []string
 	for _, m := range plan.Moves {
-		if m.Start && running(m.Repo) {
+		if running(m.Repo) && (m.Start || !m.Leaving) {
 			plan.stop = append(plan.stop, m.Repo)
 		}
 		if m.From == m.To {
@@ -359,6 +522,22 @@ func (o *Orchestrator) noFreshDB(repo string) string {
 // a checkout fails, it puts back the ones already done.
 func (o *Orchestrator) SwitchTicket(plan TicketPlan) error {
 	p := o.Project
+	if plan.StopOthers {
+		plan.Moves = slices.Clone(plan.Moves)
+		for i, m := range plan.Moves {
+			if m.Leaving && m.Start && slices.Contains(plan.Others, m.Repo) {
+				if m.ResetDB {
+					fmt.Fprintf(o.Log, "%s's database keeps the last ticket's migrations; `neptuno restart %s --reset-db` starts it with a fresh one\n", m.Repo, m.Repo)
+				}
+				plan.Moves[i].Start, plan.Moves[i].ResetDB = false, false
+			}
+		}
+		for _, repo := range plan.Others {
+			if !slices.Contains(plan.stop, repo) {
+				plan.stop = append(plan.stop, repo)
+			}
+		}
+	}
 	// Make missing branches first, while a failure has touched nothing.
 	if plan.Ticket != nil {
 		for _, m := range plan.Moves {
@@ -411,9 +590,9 @@ func (o *Orchestrator) SwitchTicket(plan TicketPlan) error {
 		return err
 	}
 
-	var start, reset []string
+	start, reset := slices.Clone(plan.Run), []string(nil)
 	for _, m := range plan.Moves {
-		if m.Start {
+		if m.Start && !slices.Contains(start, m.Repo) {
 			start = append(start, m.Repo)
 		}
 		// A repo that leaves lost the ticket's env, which asked for it.

@@ -278,3 +278,115 @@ func TestRestartWithFreshDB(t *testing.T) {
 		t.Error("docs has no entrypoint.sh but was accepted")
 	}
 }
+
+func TestTicketRunsAndLeavesOut(t *testing.T) {
+	o, f, _ := ticketSetup(t)
+	root := o.Project.Root
+	tk := ticket.Ticket{Name: "A", Branch: "A", Change: []string{"web"}, Without: []string{"valkey"}}
+	tk.SetRun([]string{"docs"}, nil)
+	if err := o.NewTicket(tk, ""); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := ticket.Load(root, "A")
+	if err != nil || !reflect.DeepEqual(loaded.Runs(), []string{"docs", "web"}) || !reflect.DeepEqual(loaded.Extra(), []string{"docs"}) {
+		t.Fatalf("loaded %+v, %v", loaded, err)
+	}
+	switchTo(t, o, "A")
+	if !slices.Contains(f.cmds, "docker compose up --detach --no-deps postgres api web") {
+		t.Errorf("valkey was not left out: %q", f.cmds)
+	}
+	if _, ok := fakeSup(o).Processes("docs"); !ok {
+		t.Error("docs, which the ticket runs, was not started")
+	}
+	// A later up leaves it out too, unless it is named.
+	if plan, err := o.Plan(UpOptions{Selected: []string{"web"}}); err != nil || slices.Contains(plan.Services, "valkey") {
+		t.Errorf("plan = %+v, %v, want no valkey", plan, err)
+	}
+	if plan, err := o.Plan(UpOptions{Selected: []string{"web", "valkey"}}); err != nil || !slices.Contains(plan.Services, "valkey") {
+		t.Errorf("plan = %+v, %v, want valkey", plan, err)
+	}
+
+	// Dropping web removes its untouched env file, so it isn't reset for
+	// good, and web leaves the ticket on the next switch.
+	loaded.Change = []string{"api"}
+	loaded.SetRun(nil, []string{"api"})
+	loaded.Without = nil
+	if err := o.EditTicket(loaded); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets/A/web.env")); err == nil {
+		t.Error("web.env is still there")
+	}
+	again, err := ticket.Load(root, "A")
+	if err != nil || len(again.Runs()) != 0 || !reflect.DeepEqual(again.BranchOnly(), []string{"api"}) {
+		t.Errorf("reloaded %+v, %v, want api changed but not run", again, err)
+	}
+	for _, bad := range []ticket.Ticket{
+		{Name: "A", Branch: "A", Change: []string{"api"}, Without: []string{"api"}},
+		{Name: "A", Branch: "A", Change: []string{"api"}, Without: []string{"nope"}},
+		{Name: "A", Branch: "A"},
+	} {
+		if err := o.EditTicket(bad); err == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+}
+
+func TestTicketStopsOthers(t *testing.T) {
+	o, f, git := ticketSetup(t)
+	newTicket(t, o, "A", "web")
+	newTicket(t, o, "B", "api")
+	switchTo(t, o, "A")
+	fakeSup(o).running("docs", "docs")
+	plan, err := o.PlanTicket("B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Others, []string{"docs", "web"}) {
+		t.Fatalf("others = %v, want docs and web", plan.Others)
+	}
+	plan.StopOthers = true
+	f.cmds = nil
+	if err := o.SwitchTicket(plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"docs", "web"} {
+		if _, ok := fakeSup(o).Processes(repo); ok {
+			t.Errorf("%s still runs", repo)
+		}
+	}
+	if got := git("web", "branch", "--show-current"); got != "main" {
+		t.Errorf("web is on %s, want main", got)
+	}
+}
+
+func TestTicketsAndTheirRepos(t *testing.T) {
+	o, _, git := ticketSetup(t)
+	newTicket(t, o, "A", "api", "web")
+	upstream := t.TempDir()
+	git("web", "clone", "--quiet", "--bare", ".", upstream)
+	git("web", "remote", "add", "origin", upstream)
+	git("web", "fetch", "--quiet", "origin")
+	switchTo(t, o, "A")
+	git("web", "commit", "--quiet", "--allow-empty", "-m", "work")
+	write(t, o.Project.Path("repos/web/README"), "changed")
+
+	list, err := o.Tickets()
+	if err != nil || len(list) != 1 || !list[0].Active || list[0].Err != nil {
+		t.Fatalf("tickets = %+v, %v", list, err)
+	}
+	want := []TicketRepo{
+		{Repo: "api", On: "A", HasBranch: true, Unpushed: -1},
+		{Repo: "web", On: "A", HasBranch: true, Dirty: true, Unpushed: 1},
+	}
+	if got := o.TicketRepos(list[0].Ticket); !reflect.DeepEqual(got, want) {
+		t.Errorf("repos = %+v, want %+v", got, want)
+	}
+	// An active ticket whose folder is gone can still be left.
+	if err := ticket.Remove(o.Project.Root, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := o.Tickets(); len(list) != 1 || !list[0].Active || list[0].Err == nil {
+		t.Errorf("tickets = %+v, want A with an error", list)
+	}
+}

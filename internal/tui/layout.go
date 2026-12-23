@@ -70,6 +70,9 @@ type panelMsg struct {
 // panelKey names what the right panel's Env or Logs tab shows now, so a
 // late answer for another row or tab is dropped.
 func (m *dashboard) panelKey() string {
+	if t, ok := m.currentTicket(); ok {
+		return fmt.Sprintf("ticket:%s:%s:%v", t.Name, t.Branch, t.Change)
+	}
 	if v, ok := m.currentVolume(); ok {
 		return fmt.Sprintf("volume:%s:%t", v.Name, v.Exists)
 	}
@@ -92,6 +95,10 @@ func (m *dashboard) fetchPanel() tea.Cmd {
 	switch {
 	case key == "":
 		return nil
+	case m.onTicket:
+		t, _ := m.currentTicket()
+		look := m.opts.TicketRepos
+		return func() tea.Msg { return panelMsg{key, ticketReposText(t, look)} }
 	case onVolume:
 		if !v.Exists {
 			return nil
@@ -187,6 +194,14 @@ func (m *dashboard) layoutView() string {
 	}
 	projectH := len(projectLines) + 2
 	rest := bodyH - projectH
+	ticketsH := 0
+	if m.showTickets() {
+		ticketsH = min(max(len(m.tickets), 1)+2, max(3, rest/4))
+		if m.onTicket {
+			ticketsH = min(max(len(m.tickets), 1)+2, max(3, rest/2))
+		}
+		rest -= ticketsH
+	}
 	focus := m.focusSection()
 	// With the Project box focused, the Repos list takes the spare room.
 	grow := max(focus, sectionRepos)
@@ -204,7 +219,11 @@ func (m *dashboard) layoutView() string {
 		}
 	}
 	heights[grow] = rest - used
-	m.hits.boxes = append([]int{projectH}, heights...)
+	m.hits.boxes = []int{projectH}
+	if ticketsH > 0 {
+		m.hits.boxes = append(m.hits.boxes, ticketsH)
+	}
+	m.hits.boxes = append(m.hits.boxes, heights...)
 
 	boxes := []string{
 		box("Project", projectLines, leftW, projectH, focus == sectionProject),
@@ -212,12 +231,17 @@ func (m *dashboard) layoutView() string {
 		box(fmt.Sprintf("Services %d", len(svcs))+m.searchTitle(sectionServices), m.listLines(svcs, heights[1]-2, leftW-2), leftW, heights[1], focus == sectionServices),
 		box(fmt.Sprintf("Volumes %d", len(m.volumes))+m.searchTitle(sectionVolumes), m.volumeLines(heights[2]-2, leftW-2), leftW, heights[2], focus == sectionVolumes),
 	}
+	if ticketsH > 0 {
+		boxes = slices.Insert(boxes, 1, box(fmt.Sprintf("Tickets %d", len(m.tickets)), m.ticketLines(ticketsH-2, leftW-2), leftW, ticketsH, focus == sectionTickets))
+	}
 	if len(counts) > sectionTraces {
 		boxes = append(boxes, box(fmt.Sprintf("Project Integration Tests %d", len(m.recordings))+m.searchTitle(sectionTraces), m.traceLines(heights[sectionTraces]-2, leftW-2), leftW, heights[sectionTraces], focus == sectionTraces))
 	}
 	left := lipgloss.JoinVertical(lipgloss.Left, boxes...)
 	title := m.tabTitle()
-	if v, ok := m.currentVolume(); ok {
+	if m.onTicket {
+		title = m.ticketTitle()
+	} else if v, ok := m.currentVolume(); ok {
 		title = m.volumeTitle(v)
 	} else if _, ok := m.currentTrace(); ok {
 		title = m.traceTitle()
@@ -393,7 +417,7 @@ func (m *dashboard) tabTitle() string {
 // the active tab, scrolled.
 func (m *dashboard) rightLines(height, width int) []string {
 	var text, margin string
-	if m.tab == tabInfo && m.form == nil && m.envs == nil && m.menu == nil && m.historyOpen == nil {
+	if m.tab == tabInfo && m.form == nil && m.ticketForm == nil && m.envs == nil && m.menu == nil && m.historyOpen == nil {
 		margin = " "
 		width -= 2
 	}
@@ -403,7 +427,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 	tr, onTrace := m.currentTrace()
 	folder, onFolder := m.currentTraceFolder()
 	switch {
-	case m.onProject && m.tab == tabClaude && m.form == nil && m.menu == nil:
+	case m.claudeShown():
 		if m.claudeTab != nil && !m.claudeTab.exited() {
 			// Claude's screen is already the panel's size.
 			m.scroll = 0
@@ -416,6 +440,10 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.claudePanel(width, height)
 	case m.form != nil:
 		text = m.formView()
+	case m.ticketForm != nil:
+		text = m.ticketFormView(height)
+	case m.ask != nil:
+		text = m.askView(width)
 	case m.envs != nil:
 		text = m.envView()
 	case m.menu != nil:
@@ -424,6 +452,11 @@ func (m *dashboard) rightLines(height, width int) []string {
 		text = m.historyPanel(width)
 	case m.tab == tabActions && m.confirm == "":
 		text = m.actionsView()
+	case m.onTicket && len(m.tickets) == 0:
+		text = newTicketHelp
+	case m.onTicket:
+		t, _ := m.currentTicket()
+		text = m.ticketPanel(t, width)
 	case onVolume:
 		text = m.volumePanel(v, width)
 	case onTrace:
@@ -485,7 +518,7 @@ func (m *dashboard) rightLines(height, width int) []string {
 
 func (m *dashboard) keyBar(width int) string {
 	keys := [][2]string{{"enter", "open"}, {"u", "up"}, {"s", "stop"}, {"r", "restart"}, {"b", "rebuild"}, {"e", "env"},
-		{"c", "claude"}, {"g", "lazygit"}, {"v", "editor"}, {"m", "mcp"}, {"n", "add repo"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
+		{"c", "claude"}, {"g", "lazygit"}, {"v", "editor"}, {"m", "mcp"}, {"n", "add repo"}, {"t", "new ticket"}, {"/", "search"}, {"space", "select"}, {"← →", "list"}, {"[ ]", "tab"}, {"q", "quit"}}
 	if m.tab == tabActions {
 		keys[0] = [2]string{"enter", "choose action"}
 	} else if r, ok := m.current(); ok && r.Repo && m.tab == tabLazygit && !m.onAddRepo {
@@ -519,6 +552,21 @@ func (m *dashboard) keyBar(width int) string {
 		keys = [][2]string{{"↑↓", "choose"}, {"enter", "do it"}, {"esc", "cancel"}}
 	}
 
+	if m.onTicket {
+		keys = [][2]string{{"enter", "switch"}, {"u", "up"}, {"s", "stop"}, {"e", "edit"}, {"d", "close"}, {"t", "new ticket"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		if len(m.tickets) == 0 {
+			keys = [][2]string{{"enter", "new ticket"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		}
+		if m.tab == tabActions {
+			keys[0] = [2]string{"enter", "choose action"}
+		}
+	}
+	if m.ask != nil {
+		keys = [][2]string{{"y", "go ahead"}, {"any other key", "cancels"}}
+		if m.ask.loading {
+			keys = [][2]string{{"esc", "cancel"}}
+		}
+	}
 	if _, ok := m.currentVolume(); ok && m.envs == nil && m.menu == nil {
 		keys = [][2]string{{"enter", "clear volume"}, {"↑↓", "move"}, {"← →", "list"}, {"[ ]", "tab"}, {"n", "add repo"}, {"f", "refresh"}, {"q", "quit"}}
 		if m.tab == tabActions {
@@ -559,6 +607,12 @@ func (m *dashboard) keyBar(width int) string {
 	}
 	if m.search != nil && m.search.typing {
 		keys = [][2]string{{"enter", "confirm"}, {"esc", "cancel"}}
+	}
+	if m.ticketForm != nil {
+		keys = [][2]string{{"↑↓", "field"}, {"space", "change it"}, {"enter", "next / save"}, {"esc", "cancel"}}
+		if m.ticketForm.sent != "" {
+			keys = [][2]string{{"esc", "hide"}}
+		}
 	}
 	if m.form != nil {
 		keys = [][2]string{{"↑↓", "field"}, {"← →", "stack"}, {"space", "toggle"}, {"enter", "next / add"}, {"esc", "cancel"}}

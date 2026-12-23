@@ -22,13 +22,43 @@ Tickets are personal. They live in `tickets/`, which git ignores:
 
 ```
 tickets/ABC-123/
-├── ticket.yml    # branch: ABC-123, change: [api, web]
+├── ticket.yml
 ├── api.env       # api's values while the ticket is active
 └── web.env
 ```
 
-To add or remove a repo, edit `change` in `ticket.yml` and run `neptuno ticket
-use ABC-123` again. It creates the branch and env file a new repo lacks.
+The [dashboard](dashboard.md#tickets-list) does all of this too: `t` starts a
+ticket.
+
+## What a ticket runs
+
+`ticket.yml` says which repos the ticket changes and what `neptuno up` starts
+meanwhile:
+
+```yaml
+branch: ABC-123
+change: [api, web]        # these get the branch
+run: [admin, api, web]    # what to start; the repos in change if left out
+without: [billing]        # dependencies to leave out, with what only they need
+```
+
+```sh
+neptuno ticket new ABC-123 api web --run admin --without billing
+neptuno ticket edit ABC-123 --change api,web,docs
+neptuno ticket use ABC-123                # applies the changes
+```
+
+`--run` adds to the repos the ticket changes, and `--branch-only web` changes
+`web` without running it. `ticket edit` replaces the lists you pass and keeps
+the others; you can edit the file instead. `ticket use` then creates the branch
+and env file a new repo lacks, and puts back a repo you dropped.
+
+While a ticket is active, `neptuno up` with no names starts what it runs and
+everything that needs, instead of showing the menu. Names and `--all` still
+win, and `neptuno up` in a repo's folder still starts that repo. `without`
+applies to every `up`, unless you name the service itself. Leave out only what
+the repos can do without; see
+[Leaving out dependencies](services.md#leaving-out-dependencies).
 
 ## Switching
 
@@ -37,11 +67,14 @@ use ABC-123` again. It creates the branch and env file a new repo lacks.
 
 1. stops the ticket's repos,
 2. checks out the ticket's branch in each,
-3. starts them, and what they depend on, with the ticket's env.
+3. starts what the ticket runs, and what that depends on, with the ticket's env.
 
 Repos that only the previous ticket changes go back to the branch or commit
 they were at before it, and restart if they were running. One you moved to
 another branch by hand stays there. Repos in no ticket are left alone.
+
+Repos that run and the ticket doesn't need keep running unless you say so when
+it asks, or pass `--stop-others`.
 
 If a repo that has to move has uncommitted changes, nothing is switched: commit
 or stash them first. If git refuses a checkout for another reason, the repos

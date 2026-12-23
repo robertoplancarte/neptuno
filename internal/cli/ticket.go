@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -23,13 +24,73 @@ func newTicketCommand() *cobra.Command {
 			"values those repos get while you work on it. One is active at a time.\n" +
 			"Tickets are yours alone: they live in tickets/<name>/, which git ignores.",
 	}
-	cmd.AddCommand(newTicketNewCommand(), newTicketUseCommand(), newTicketListCommand(), newTicketCloseCommand())
+	cmd.AddCommand(newTicketNewCommand(), newTicketUseCommand(), newTicketEditCommand(), newTicketListCommand(), newTicketCloseCommand())
+	return cmd
+}
+
+// ticketLists are the flags for what a ticket runs.
+type ticketLists struct{ run, branchOnly, without []string }
+
+func (l *ticketLists) register(cmd *cobra.Command) {
+	cmd.Flags().StringSliceVar(&l.run, "run", nil, "repos and services to run too, unchanged, comma-separated")
+	cmd.Flags().StringSliceVar(&l.branchOnly, "branch-only", nil, "repos to change but not run")
+	cmd.Flags().StringSliceVar(&l.without, "without", nil, "dependencies to leave out, with whatever only they need")
+}
+
+func newTicketEditCommand() *cobra.Command {
+	var lists ticketLists
+	var change []string
+	cmd := &cobra.Command{
+		Use:   "edit <ticket>",
+		Short: "Change which repos a ticket changes and runs",
+		Long: "Replaces the lists you pass flags for and keeps the others. You can edit\n" +
+			"tickets/<ticket>/ticket.yml instead. `neptuno ticket use` applies it.",
+		Example: "  neptuno ticket edit ABC-123 --change api,web,admin\n" +
+			"  neptuno ticket edit ABC-123 --run docs --without billing\n" +
+			"  neptuno ticket edit ABC-123 --run=      # only the repos it changes",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			o, err := loadOrchestrator(cmd)
+			if err != nil {
+				return err
+			}
+			t, err := ticket.Load(o.Project.Root, args[0])
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().NFlag() == 0 {
+				return errors.New("nothing to change: pass --change, --run, --branch-only or --without")
+			}
+			extra, only := t.Extra(), t.BranchOnly()
+			if cmd.Flags().Changed("change") {
+				t.Change = change
+			}
+			if cmd.Flags().Changed("run") {
+				extra = lists.run
+			}
+			if cmd.Flags().Changed("branch-only") {
+				only = lists.branchOnly
+			}
+			if cmd.Flags().Changed("without") {
+				t.Without = lists.without
+			}
+			t.SetRun(extra, only)
+			if err := o.EditTicket(t); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Saved. `neptuno ticket use %s` applies it.\n", t.Name)
+			return nil
+		},
+	}
+	lists.register(cmd)
+	cmd.Flags().StringSliceVar(&change, "change", nil, "the repos that get the branch, comma-separated")
 	return cmd
 }
 
 func newTicketNewCommand() *cobra.Command {
 	var branch, from string
 	var use, yes bool
+	var lists ticketLists
 	cmd := &cobra.Command{
 		Use:   "new <ticket> <repo>...",
 		Short: "Create a ticket and its branch in each repo",
@@ -38,6 +99,7 @@ func newTicketNewCommand() *cobra.Command {
 			"such as a teammate's, is tracked; a new one starts from the latest default\n" +
 			"branch, or from --from. `neptuno ticket use` then switches to it.",
 		Example: "  neptuno ticket new ABC-123 api web --use\n" +
+			"  neptuno ticket new ABC-123 api --run web --without billing\n" +
 			"  neptuno ticket new login api web --branch feature/login --from develop",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -45,7 +107,8 @@ func newTicketNewCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			t := ticket.Ticket{Name: args[0], Branch: branch, Change: args[1:]}
+			t := ticket.Ticket{Name: args[0], Branch: branch, Change: args[1:], Without: lists.without}
+			t.SetRun(lists.run, lists.branchOnly)
 			if t.Branch == "" {
 				t.Branch = t.Name
 			}
@@ -54,12 +117,13 @@ func newTicketNewCommand() *cobra.Command {
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Created ticket %s. Its env files are in %s/%s/.\n", t.Name, ticket.Dir, t.Name)
 			if use {
-				return useTicket(cmd, o, t.Name, yes)
+				return useTicket(cmd, o, t.Name, yes, false)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Switch to it with `neptuno ticket use %s`.\n", t.Name)
 			return nil
 		},
 	}
+	lists.register(cmd)
 	cmd.Flags().StringVar(&branch, "branch", "", "the branch's name, if not the ticket's")
 	cmd.Flags().StringVar(&from, "from", "", "branch or commit new branches start from (default: each repo's default branch)")
 	cmd.Flags().BoolVar(&use, "use", false, "switch to the ticket too")
@@ -68,7 +132,7 @@ func newTicketNewCommand() *cobra.Command {
 }
 
 func newTicketUseCommand() *cobra.Command {
-	var yes bool
+	var yes, stopOthers bool
 	cmd := &cobra.Command{
 		Use:   "use <ticket>",
 		Short: "Switch the repos to a ticket's branches and restart them",
@@ -85,14 +149,15 @@ func newTicketUseCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return useTicket(cmd, o, args[0], yes)
+			return useTicket(cmd, o, args[0], yes, stopOthers)
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "switch without asking")
+	cmd.Flags().BoolVar(&stopOthers, "stop-others", false, "stop the running repos the ticket doesn't need")
 	return cmd
 }
 
-func useTicket(cmd *cobra.Command, o *orchestrate.Orchestrator, name string, yes bool) error {
+func useTicket(cmd *cobra.Command, o *orchestrate.Orchestrator, name string, yes, stopOthers bool) error {
 	plan, err := o.PlanTicket(name)
 	if err != nil {
 		return err
@@ -100,6 +165,14 @@ func useTicket(cmd *cobra.Command, o *orchestrate.Orchestrator, name string, yes
 	printTicketPlan(cmd, plan)
 	if ok, err := confirm(cmd, yes, "Switch to "+name+"?"); err != nil || !ok {
 		return err
+	}
+	plan.StopOthers = stopOthers
+	if others := strings.Join(plan.Others, ", "); others != "" && !stopOthers {
+		if yes {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: still running, though the ticket doesn't need it: %s; --stop-others stops it\n", others)
+		} else if plan.StopOthers, err = confirm(cmd, false, "Also stop "+others+", which the ticket doesn't need?"); err != nil {
+			return err
+		}
 	}
 	if err := o.SwitchTicket(plan); err != nil {
 		return err
@@ -127,6 +200,15 @@ func printTicketPlan(cmd *cobra.Command, plan orchestrate.TicketPlan) {
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", m.Repo, move, strings.Join(does, ", "))
 	}
 	w.Flush()
+	var also []string
+	for _, name := range plan.Run {
+		if !slices.ContainsFunc(plan.Moves, func(m orchestrate.TicketMove) bool { return m.Repo == name }) {
+			also = append(also, name)
+		}
+	}
+	if len(also) > 0 {
+		fmt.Fprintf(out, "  also starts %s\n", strings.Join(also, ", "))
+	}
 	for _, m := range plan.Moves {
 		if m.Note != "" {
 			fmt.Fprintf(out, "note: %s: %s\n", m.Repo, m.Note)
@@ -150,7 +232,6 @@ func confirm(cmd *cobra.Command, yes bool, question string) (bool, error) {
 	if a := strings.ToLower(strings.TrimSpace(answer)); a == "y" || a == "yes" {
 		return true, nil
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "Nothing changed.")
 	return false, nil
 }
 
@@ -178,7 +259,7 @@ func newTicketListCommand() *cobra.Command {
 				return nil
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "\tTICKET\tBRANCH\tREPOS")
+			fmt.Fprintln(w, "\tTICKET\tBRANCH\tCHANGES\tALSO RUNS")
 			for _, name := range names {
 				mark := ""
 				if st.Ticket != nil && st.Ticket.Name == name {
@@ -189,7 +270,7 @@ func newTicketListCommand() *cobra.Command {
 					fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
 					continue
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", mark, name, t.Branch, strings.Join(t.Change, ", "))
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", mark, name, t.Branch, strings.Join(t.Change, ", "), strings.Join(t.Extra(), ", "))
 			}
 			return w.Flush()
 		},

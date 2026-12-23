@@ -205,6 +205,9 @@ func (m *dashboard) handleAction(msg actionMsg) tea.Cmd {
 	} else {
 		m.message = name + " done"
 	}
+	if a != nil {
+		m.ticketDone(a)
+	}
 	// A service just started or restarted: look at its MCP servers again.
 	m.probeMCP()
 	// Look inside a cleared volume again, or show a new repo's Logs.
