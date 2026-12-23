@@ -14,6 +14,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/state"
+	"github.com/robertoplancarte/neptuno/internal/ticket"
 	"github.com/spf13/cobra"
 )
 
@@ -124,7 +125,7 @@ func newEnvShowCommand() *cobra.Command {
 			if config == "" {
 				config = st.EnvFor(repo, p.Config.DefaultEnv)
 			}
-			vars, err := env.Resolver{Dir: p.Path("environments")}.Resolve(repo, config, extra)
+			vars, err := ticket.Resolver(p, st).Resolve(repo, config, extra)
 			if err != nil {
 				return err
 			}

@@ -8,6 +8,7 @@
 //	environments/api/staging.env
 //	environments/_shared/*.local.env   (git-ignored, personal overrides for every repo)
 //	environments/api/*.local.env       (git-ignored, personal overrides for api)
+//	tickets/<ticket>/api.env           (git-ignored, the active ticket's values)
 //	extra variables (neptuno up --set KEY=value)
 package env
 
@@ -40,6 +41,9 @@ type Provider interface {
 type Resolver struct {
 	// Dir is the environments/ directory.
 	Dir string
+	// Overlay, when set, is a folder whose <repo>.env comes after every
+	// other file: the active ticket's.
+	Overlay string
 	// Providers run in order after the env files.
 	Providers []Provider
 }
@@ -48,7 +52,7 @@ type Resolver struct {
 // they are merged. Files that do not exist are left out. Personal
 // *.local.env files come after every committed file, so a personal value
 // always beats a committed one; _shared's come before the repo's own, so a
-// repo-specific personal value beats a shared one.
+// repo-specific personal value beats a shared one. The overlay's file is last.
 func (r Resolver) Files(repo, config string) ([]string, error) {
 	var files []string
 	for _, dir := range []string{SharedDir, repo} {
@@ -66,6 +70,12 @@ func (r Resolver) Files(repo, config string) ([]string, error) {
 		}
 		sort.Strings(personal)
 		files = append(files, personal...)
+	}
+	if r.Overlay != "" {
+		path := filepath.Join(r.Overlay, repo+".env")
+		if _, err := os.Stat(path); err == nil {
+			files = append(files, path)
+		}
 	}
 	return files, nil
 }

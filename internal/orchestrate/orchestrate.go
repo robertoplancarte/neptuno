@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/robertoplancarte/neptuno/internal/proxy"
 	"github.com/robertoplancarte/neptuno/internal/state"
+	"github.com/robertoplancarte/neptuno/internal/ticket"
 )
 
 // Orchestrator brings a project's services up and down.
@@ -54,6 +56,9 @@ type UpOptions struct {
 	NoDeps  bool
 	// Set holds --set KEY=value overrides for every repo.
 	Set map[string]string
+	// ResetDB are repos whose containers start this time with
+	// NEPTUNO_RESET_DB=1, from a fresh database.
+	ResetDB []string
 	// Detach skips attaching to the tmux session.
 	Detach bool
 	// Rebuild builds the selected services' images again before starting
@@ -187,7 +192,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 
 	// compose.yml can point any repo's env_file at .neptuno/env, so write
 	// them all: docker compose refuses to load a project with one missing.
-	if err := o.WriteEnvFiles(st, opts.Set); err != nil {
+	if err := o.writeEnvFiles(st, opts.Set, opts.ResetDB); err != nil {
 		return err
 	}
 
@@ -221,7 +226,7 @@ func (o *Orchestrator) Up(opts UpOptions) error {
 	// The hook may write env files, such as a token in
 	// environments/_shared/*.local.env, so resolve them again.
 	if p.Config.Hooks.BeforeUp != "" {
-		if err := o.WriteEnvFiles(st, opts.Set); err != nil {
+		if err := o.writeEnvFiles(st, opts.Set, opts.ResetDB); err != nil {
 			return err
 		}
 	}
@@ -356,9 +361,23 @@ func (o *Orchestrator) rebuildTargets(selected []string) ([]string, error) {
 
 // WriteEnvFiles resolves every repo's env into .neptuno/env/<repo>.env.
 func (o *Orchestrator) WriteEnvFiles(st state.State, set map[string]string) error {
+	return o.writeEnvFiles(st, set, nil)
+}
+
+// writeEnvFiles is WriteEnvFiles, telling the repos in reset to start from
+// a fresh database.
+func (o *Orchestrator) writeEnvFiles(st state.State, set map[string]string, reset []string) error {
 	p := o.Project
-	resolver := env.Resolver{Dir: p.Path("environments")}
+	resolver := ticket.Resolver(p, st)
 	for _, repo := range p.Repos {
+		set := set
+		if slices.Contains(reset, repo) {
+			set = maps.Clone(set)
+			if set == nil {
+				set = map[string]string{}
+			}
+			set[ticket.ResetEnv] = "1"
+		}
 		vars, err := resolver.Resolve(repo, st.EnvFor(repo, p.Config.DefaultEnv), set)
 		if err != nil {
 			return err

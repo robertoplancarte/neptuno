@@ -43,6 +43,7 @@ func NewRootCommand() *cobra.Command {
 		newRetestCommand(),
 		newMCPCommand(),
 		newEnvCommand(),
+		newTicketCommand(),
 		newSecretsCommand(),
 		newRestartCommand(),
 		newRebuildCommand(),

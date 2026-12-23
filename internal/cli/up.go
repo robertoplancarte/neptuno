@@ -214,9 +214,12 @@ func loadOrchestrator(cmd *cobra.Command) (*orchestrate.Orchestrator, error) {
 	}, nil
 }
 
+// resetDBWait is how long `neptuno restart --reset-db` waits for the app.
+const resetDBWait = 5 * time.Minute
+
 func newRestartCommand() *cobra.Command {
 	var wait time.Duration
-	var noWait bool
+	var noWait, resetDB bool
 	cmd := &cobra.Command{
 		Use:   "restart [repo[:process]]",
 		Short: "Restart a repo's processes, or one of them, and wait for the app",
@@ -230,7 +233,10 @@ func newRestartCommand() *cobra.Command {
 			"or no answer counts as not up yet. --wait sets how long it waits, and\n" +
 			"--no-wait returns at once.\n\n" +
 			"A repo whose window was closed starts again, and an overmind an older\n" +
-			"neptuno left running for it is stopped first.",
+			"neptuno left running for it is stopped first.\n\n" +
+			"--reset-db restarts the repo's container too, with NEPTUNO_RESET_DB=1,\n" +
+			"so its entrypoint.sh drops the database, migrates and seeds it. It also\n" +
+			"starts a repo that isn't running.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
@@ -247,10 +253,21 @@ func newRestartCommand() *cobra.Command {
 			if noWait {
 				wait = 0
 			}
+			if resetDB {
+				if process != "" {
+					return errors.New("--reset-db restarts the whole repo; leave out the process")
+				}
+				// The container runs its setup again before the app boots.
+				if !noWait && !cmd.Flags().Changed("wait") {
+					wait = resetDBWait
+				}
+				return o.RestartWithFreshDB(repo, orchestrate.RestartOptions{Wait: wait})
+			}
 			return o.Restart(repo, process, orchestrate.RestartOptions{Wait: wait})
 		},
 	}
 	cmd.Flags().DurationVar(&wait, "wait", orchestrate.DefaultRestartWait, "how long to wait for the app to answer")
+	cmd.Flags().BoolVar(&resetDB, "reset-db", false, "drop, migrate and seed the repo's database; its data is lost")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return once the processes are started again, without waiting")
 	return cmd
 }
