@@ -24,7 +24,7 @@ func newTicketCommand() *cobra.Command {
 			"values those repos get while you work on it. One is active at a time.\n" +
 			"Tickets are yours alone: they live in tickets/<name>/, which git ignores.",
 	}
-	cmd.AddCommand(newTicketNewCommand(), newTicketUseCommand(), newTicketEditCommand(), newTicketListCommand(), newTicketCloseCommand())
+	cmd.AddCommand(newTicketNewCommand(), newTicketUseCommand(), newTicketEditCommand(), newTicketListCommand(), newTicketPRCommand(), newTicketCloseCommand())
 	return cmd
 }
 
@@ -274,6 +274,75 @@ func newTicketListCommand() *cobra.Command {
 			}
 			return w.Flush()
 		},
+	}
+}
+
+func newTicketPRCommand() *cobra.Command {
+	var opts orchestrate.TicketPROptions
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "pr [ticket]",
+		Short: "Push the ticket's branches and open a pull request in each repo",
+		Long: "Pushes the ticket's branch in each repo that has commits on it and opens a\n" +
+			"pull request there, with a list of the others in its description. The\n" +
+			"ticket defaults to the active one. Run it again to push new commits: it\n" +
+			"keeps the pull requests that are open and adds the missing ones.\n\n" +
+			"It works with repos on GitHub, through its CLI, gh. It shows what it will\n" +
+			"push and open, and asks first.",
+		Example: "  neptuno ticket pr --draft\n" +
+			"  neptuno ticket pr ABC-123 --title 'Save cards' --base develop",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			o, err := loadOrchestrator(cmd)
+			if err != nil {
+				return err
+			}
+			var name string
+			if len(args) == 1 {
+				name = args[0]
+			} else {
+				t, err := o.ActiveTicket()
+				if err != nil {
+					return err
+				}
+				if t == nil {
+					return errors.New("no ticket is active; name one")
+				}
+				name = t.Name
+			}
+			plan, err := o.PlanTicketPRs(name, opts)
+			if err != nil {
+				return err
+			}
+			printPRPlan(cmd, plan)
+			if len(plan.Active()) == 0 {
+				return errors.New("there is nothing to open a pull request for")
+			}
+			if ok, err := confirm(cmd, yes, "Push and open them on GitHub?"); err != nil || !ok {
+				return err
+			}
+			prs, err := o.OpenTicketPRs(plan)
+			for _, pr := range prs {
+				if pr.URL != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s  %s\n", pr.Repo, pr.URL)
+				}
+			}
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&opts.Title, "title", "", "title of new pull requests (default: the ticket and the branch's first commit)")
+	cmd.Flags().StringVar(&opts.Body, "body", "", "description of new pull requests")
+	cmd.Flags().StringVar(&opts.Base, "base", "", "branch to merge into (default: each repo's default branch)")
+	cmd.Flags().BoolVar(&opts.Draft, "draft", false, "open them as drafts")
+	cmd.Flags().BoolVar(&opts.NoLinks, "no-links", false, "don't list the ticket's other pull requests in each")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "push and open them without asking")
+	return cmd
+}
+
+// printPRPlan shows what each repo pushes and opens.
+func printPRPlan(cmd *cobra.Command, plan orchestrate.TicketPRPlan) {
+	for _, l := range plan.Lines() {
+		fmt.Fprintln(cmd.ErrOrStderr(), l)
 	}
 }
 

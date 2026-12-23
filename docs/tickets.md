@@ -10,6 +10,7 @@ neptuno ticket new ABC-123 api web        # a branch in each, and tickets/ABC-12
 neptuno ticket use ABC-123                # switch to it
 neptuno ticket new DEF-456 api --use      # both at once
 neptuno ticket list                       # * marks the active one
+neptuno ticket pr                         # a pull request in each repo
 neptuno ticket close                      # leave the active ticket and delete it
 ```
 
@@ -112,6 +113,31 @@ comes with. For other repos, `ticket use` says the database isn't reset; have
 [their `entrypoint.sh`](services.md#setup-at-container-start) handle
 `NEPTUNO_RESET_DB` to get it. Only the repos in `change` are reset, so another
 repo may still hold IDs of records that are gone.
+
+## Pull requests
+
+```sh
+neptuno ticket pr            # the active ticket's; --draft for drafts
+```
+
+This pushes the ticket's branch in each repo that has commits on it, and opens a
+pull request there. Each one's description lists the others. It shows what it
+will push and open and asks first (`--yes` doesn't). Uncommitted changes stay
+out.
+
+Run it again to push new commits, or after adding a repo: it keeps the pull
+requests that are open, opens the missing ones and brings the lists up to date.
+It never force-pushes, and leaves out branches that are merged.
+
+New ones are titled after the ticket and the branch's first commit, unless you
+pass `--title`. `--body` sets their description and `--base develop` the branch
+they merge into. If one repo is public and another private, the links would
+name the private repo in public: it says so before asking, and `--no-links`
+leaves them out.
+
+It uses GitHub's CLI, [gh](https://cli.github.com), logged in with `gh auth
+login`, so the repos have to be on GitHub. Nothing sets the order they merge in:
+merge what the others depend on, such as an API, first.
 
 ## Closing
 

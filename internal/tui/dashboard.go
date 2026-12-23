@@ -59,6 +59,9 @@ type DashboardOptions struct {
 	Tickets     func() ([]orchestrate.TicketInfo, error)
 	TicketRepos func(ticket.Ticket) []orchestrate.TicketRepo
 	PlanTicket  func(name string) (orchestrate.TicketPlan, error)
+	// PlanTicketPRs says which pull requests a ticket would open. It asks
+	// GitHub, off the UI goroutine.
+	PlanTicketPRs func(name string) (orchestrate.TicketPRPlan, error)
 	// Copy puts text on the clipboard. Nil uses tmux's buffer inside tmux,
 	// else pbcopy, wl-copy or xclip, else an OSC 52 escape.
 	Copy func(text string) error
@@ -422,7 +425,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.moved(before, nil)
 	case ticketPlanMsg:
 		if m.ask == msg.ask && m.ask != nil {
-			m.ask.loading, m.ask.plan, m.ask.err = false, msg.plan, msg.err
+			m.ask.loading, m.ask.plan, m.ask.prs, m.ask.err = false, msg.plan, msg.prs, msg.err
 		}
 		return m, nil
 	case tracesMsg:
@@ -924,7 +927,7 @@ func (m *dashboard) compactView() string {
 		help = "y delete · any other key cancels"
 	}
 	if m.onTicket {
-		help = "↑↓ move · ←→ list · enter switch · u up · s stop · e edit · d close · t new ticket · q quit"
+		help = "↑↓ move · ←→ list · enter switch · u up · s stop · e edit · p pull requests · d close · t new ticket · q quit"
 	}
 	if m.ticketForm != nil {
 		help = "↑↓ field · space change · enter next / save · esc cancel"

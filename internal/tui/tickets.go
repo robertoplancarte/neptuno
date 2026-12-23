@@ -30,17 +30,21 @@ type (
 	ticketPlanMsg struct {
 		ask  *ticketAsk
 		plan orchestrate.TicketPlan
+		prs  orchestrate.TicketPRPlan
 		err  error
 	}
 )
 
-// ticketAsk is the question before switching to a ticket or closing one.
+// ticketAsk is the question before switching to a ticket, closing one or
+// opening its pull requests.
 type ticketAsk struct {
 	info  orchestrate.TicketInfo
 	close bool
+	pr    bool
 	// loading is true while the plan is being made.
 	loading bool
 	plan    orchestrate.TicketPlan
+	prs     orchestrate.TicketPRPlan
 	err     error
 }
 
@@ -166,6 +170,12 @@ func (m *dashboard) ticketKey(key string) (tea.Cmd, bool) {
 		}
 		m.openTicketForm(&t)
 		return nil, true
+	case "p":
+		if t.Err != nil {
+			m.message = warnStyle.Render(t.Err.Error())
+			return nil, true
+		}
+		return m.askPRs(t), true
 	case "u":
 		if !t.Active {
 			m.message = "switch to " + t.Name + " first, with enter; that starts it too"
@@ -212,7 +222,25 @@ func (m *dashboard) askTicket(t orchestrate.TicketInfo, closing bool) tea.Cmd {
 	}
 	return func() tea.Msg {
 		p, err := plan(name)
-		return ticketPlanMsg{ask, p, err}
+		return ticketPlanMsg{ask: ask, plan: p, err: err}
+	}
+}
+
+// askPRs checks which pull requests t would open, and then asks.
+func (m *dashboard) askPRs(t orchestrate.TicketInfo) tea.Cmd {
+	if a := m.actions[ticketAction(t.Name)]; a != nil && a.running {
+		m.message = warnStyle.Render(t.Name + " is busy with " + a.name + "; wait for it to finish")
+		return nil
+	}
+	plan := m.opts.PlanTicketPRs
+	if plan == nil {
+		return nil
+	}
+	ask := &ticketAsk{info: t, pr: true, loading: true}
+	m.ask, m.scroll, m.tab = ask, 0, tabInfo
+	return func() tea.Msg {
+		p, err := plan(t.Name)
+		return ticketPlanMsg{ask: ask, prs: p, err: err}
 	}
 }
 
@@ -238,6 +266,13 @@ func (m *dashboard) askKey(key string) tea.Cmd {
 	}
 	switch {
 	case a.err != nil:
+	case a.pr && len(a.prs.Active()) == 0:
+	case a.pr && key == "y":
+		return m.run("ticket pr "+name, []string{ticketAction(name)}, "ticket", "pr", "--yes", name)
+	case a.pr && key == "d":
+		return m.run("ticket pr "+name, []string{ticketAction(name)}, "ticket", "pr", "--yes", "--draft", name)
+	case a.pr:
+		m.message = "nothing opened"
 	case !a.close && key == "y":
 		return m.run("ticket use "+name, targets, "ticket", "use", "--yes", name)
 	case !a.close && key == "o" && len(a.plan.Others) > 0:
@@ -259,6 +294,9 @@ func (m *dashboard) askView(width int) string {
 	if a.close {
 		verb = "Close "
 	}
+	if a.pr {
+		verb = "Open pull requests for "
+	}
 	lines := []string{nameStyle.Render(verb + a.info.Name + "?"), ""}
 	switch {
 	case a.loading:
@@ -266,6 +304,17 @@ func (m *dashboard) askView(width int) string {
 	case a.err != nil:
 		lines = append(lines, strings.Split(errStyle.Render(ansi.Wrap(a.err.Error(), max(20, width), "")), "\n")...)
 		return strings.Join(append(lines, "", labelStyle.Render("Press any key to go back.")), "\n")
+	}
+	if a.pr {
+		for _, l := range a.prs.Lines() {
+			lines = append(lines, strings.Split(ansi.Wrap(l, max(20, width), ""), "\n")...)
+		}
+		if len(a.prs.Active()) == 0 {
+			return strings.Join(append(lines, "", labelStyle.Render("Nothing to open. Press any key to go back.")), "\n")
+		}
+		lines = append(lines, "", nameStyle.Render("Press y to push and open them on GitHub")+labelStyle.Render(", or"),
+			nameStyle.Render("d to open the new ones as drafts")+labelStyle.Render("; any other key cancels."))
+		return strings.Join(lines, "\n")
 	}
 	lines = append(lines, planLines(a.plan, width)...)
 	if a.close {
@@ -515,6 +564,7 @@ func (m *dashboard) ticketActions() []menuAction {
 		{"u", "Start what " + t.Name + " runs", inactive},
 		{"s", "Stop what " + t.Name + " runs", inactive},
 		{"e", "Choose the repos it changes and runs", broken},
+		{"p", "Push its branches and open pull requests", broken},
 		{"d", "Close " + t.Name, ""},
 		{"t", "Start a new ticket", ""},
 		{"n", "Add a repo", ""},

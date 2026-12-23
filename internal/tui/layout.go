@@ -553,7 +553,7 @@ func (m *dashboard) keyBar(width int) string {
 	}
 
 	if m.onTicket {
-		keys = [][2]string{{"enter", "switch"}, {"u", "up"}, {"s", "stop"}, {"e", "edit"}, {"d", "close"}, {"t", "new ticket"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
+		keys = [][2]string{{"enter", "switch"}, {"u", "up"}, {"s", "stop"}, {"e", "edit"}, {"p", "PRs"}, {"d", "close"}, {"t", "new ticket"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		if len(m.tickets) == 0 {
 			keys = [][2]string{{"enter", "new ticket"}, {"← →", "list"}, {"[ ]", "tab"}, {"f", "refresh"}, {"q", "quit"}}
 		}

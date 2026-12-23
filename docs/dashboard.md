@@ -162,6 +162,7 @@ uncommitted changes and how many commits aren't pushed.
 | `enter` | switch to the ticket: it first shows each repo's move and the databases it resets, then `y` goes ahead, and `o` also stops the running repos the ticket doesn't need |
 | `u` `s` | start or stop what the active ticket runs |
 | `e` | choose the repos the ticket changes and runs; on the active one, `enter` then applies it |
+| `p` | push the ticket's branches and open their [pull requests](tickets.md#pull-requests): `y` goes ahead, `d` opens drafts |
 | `d` | close the ticket: `y` keeps its branches, `b` deletes the merged ones |
 | `t` | start a new ticket, from anywhere in the dashboard |
 

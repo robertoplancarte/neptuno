@@ -171,3 +171,37 @@ func TestEmptyTicketsList(t *testing.T) {
 		t.Error("enter opened no form")
 	}
 }
+
+func TestDashboardOpensPullRequestsAfterAsking(t *testing.T) {
+	m := newTicketsDashboard(t)
+	prs := []orchestrate.TicketPR{{Repo: "api", Slug: "acme/api", Commits: 1, Title: "ABC-2: Add cards"}, {Repo: "docs", Skip: "no commits yet"}}
+	m.opts.PlanTicketPRs = func(string) (orchestrate.TicketPRPlan, error) { return orchestrate.TicketPRPlan{PRs: prs}, nil }
+	for k, want := range map[string]string{"y": "ticket pr --yes ABC-2", "d": "ticket pr --yes --draft ABC-2", "x": ""} {
+		m.actions = map[string]*action{}
+		m.selectTickets()
+		m.ticketCursor = 1
+		m.Update(m.askPRs(m.tickets[1])())
+		if view := m.View(); !strings.Contains(view, `open "ABC-2: Add cards" in acme/api (1 commit)`) || !strings.Contains(view, "docs: skipped, no commits yet") {
+			t.Fatalf("question:\n%s", view)
+		}
+		cmd := key(m, k)
+		a := m.actions[ticketAction("ABC-2")]
+		if want == "" {
+			if a != nil {
+				t.Errorf("%s ran %+v", k, a)
+			}
+			continue
+		}
+		drain(t, m, cmd)
+		if !reflect.DeepEqual(a.lines, []string{want}) {
+			t.Errorf("%s ran %q, want %q", k, a.lines, want)
+		}
+	}
+	// With nothing to open, no key opens anything.
+	prs = prs[1:]
+	m.actions = map[string]*action{}
+	m.Update(m.askPRs(m.tickets[1])())
+	if key(m, "y"); len(m.actions) != 0 || m.ask != nil {
+		t.Errorf("y ran %v", m.actions)
+	}
+}
