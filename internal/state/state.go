@@ -16,6 +16,8 @@ type State struct {
 	Env string `json:"env,omitempty"`
 	// RepoEnv overrides Env for single repos.
 	RepoEnv map[string]string `json:"repo_env,omitempty"`
+	// Ticket is the active ticket, nil without one.
+	Ticket *ActiveTicket `json:"ticket,omitempty"`
 	// LastUp is the selection from the last `neptuno up`, used to preselect
 	// the menu.
 	LastUp []string `json:"last_up,omitempty"`
@@ -27,6 +29,16 @@ type State struct {
 	// the keys `neptuno secrets` wrote a placeholder for. Key names only:
 	// values never go in the state file.
 	PlaceholderSecrets map[string][]string `json:"placeholder_secrets,omitempty"`
+}
+
+// ActiveTicket is what leaving the active ticket needs, kept apart from the
+// ticket's own files, which the user may edit or delete meanwhile.
+type ActiveTicket struct {
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	// Return maps each repo the ticket moved to the branch, or the commit
+	// of a detached HEAD, it was at before. Empty means unknown.
+	Return map[string]string `json:"return,omitempty"`
 }
 
 // Path returns the state file path under a project root.

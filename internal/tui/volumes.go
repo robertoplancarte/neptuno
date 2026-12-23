@@ -58,6 +58,9 @@ func (m *dashboard) focusSection() int {
 	if m.onProject {
 		return sectionProject
 	}
+	if m.onTicket {
+		return sectionTickets
+	}
 	if m.onAddRepo {
 		return sectionRepos
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/robertoplancarte/neptuno/internal/secrets"
 	"github.com/robertoplancarte/neptuno/internal/stacks"
+	"github.com/robertoplancarte/neptuno/internal/ticket"
 	"github.com/robertoplancarte/neptuno/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -102,18 +103,24 @@ func dashboardHere(o *orchestrate.Orchestrator, claudeArgs []string) error {
 	live := newLiveOrchestrator(o)
 	live.base.MCPProber = prober
 	return tui.RunDashboard(tui.DashboardOptions{
-		Project:          o.Project.Name,
-		Root:             o.Project.Root,
-		Session:          o.SessionName(),
-		Mux:              o.Mux(),
-		Neptuno:          o.Neptuno,
-		Status:           func() []orchestrate.ServiceStatus { return live.get().Status() },
-		ProbeMCP:         prober.Forget,
-		Vars:             func(repo string) ([]env.Var, error) { return live.get().EnvVars(repo) },
-		Logs:             func(name string, since time.Time) (string, error) { return live.get().Logs(name, since) },
-		MCP:              func() orchestrate.MCPSummary { return live.get().MCPSummary() },
-		Volumes:          func() ([]orchestrate.Volume, error) { return live.get().Volumes() },
-		InspectVolume:    func(v orchestrate.Volume) (orchestrate.VolumeDetail, error) { return live.get().InspectVolume(v) },
+		Project:       o.Project.Name,
+		Root:          o.Project.Root,
+		Session:       o.SessionName(),
+		Mux:           o.Mux(),
+		Neptuno:       o.Neptuno,
+		Status:        func() []orchestrate.ServiceStatus { return live.get().Status() },
+		ProbeMCP:      prober.Forget,
+		Vars:          func(repo string) ([]env.Var, error) { return live.get().EnvVars(repo) },
+		Logs:          func(name string, since time.Time) (string, error) { return live.get().Logs(name, since) },
+		MCP:           func() orchestrate.MCPSummary { return live.get().MCPSummary() },
+		Volumes:       func() ([]orchestrate.Volume, error) { return live.get().Volumes() },
+		InspectVolume: func(v orchestrate.Volume) (orchestrate.VolumeDetail, error) { return live.get().InspectVolume(v) },
+		Tickets:       func() ([]orchestrate.TicketInfo, error) { return live.get().Tickets() },
+		TicketRepos:   func(t ticket.Ticket) []orchestrate.TicketRepo { return live.get().TicketRepos(t) },
+		PlanTicket:    func(name string) (orchestrate.TicketPlan, error) { return live.get().PlanTicket(name) },
+		PlanTicketPRs: func(name string) (orchestrate.TicketPRPlan, error) {
+			return live.get().PlanTicketPRs(name, orchestrate.TicketPROptions{})
+		},
 		Stacks:           func() ([]*stacks.Stack, error) { return stacks.List(o.Project.Path("stacks")) },
 		HostWarnings:     func() []string { return live.get().HostWarnings() },
 		Traces:           func() ([]orchestrate.Trace, error) { return live.get().RecordingTraces() },

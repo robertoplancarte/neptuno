@@ -25,6 +25,9 @@ func (m *dashboard) availableActions() []menuAction {
 	if m.onProject {
 		return m.projectActions()
 	}
+	if m.onTicket {
+		return m.ticketActions()
+	}
 	if v, ok := m.currentVolume(); ok {
 		note := ""
 		if v.External {
@@ -159,7 +162,11 @@ func (m *dashboard) actionsView() string {
 	list := m.availableActions()
 	m.actionCursor = min(m.actionCursor, max(0, len(list)-1))
 	subject := "the project"
-	if v, ok := m.currentVolume(); ok {
+	if t, ok := m.currentTicket(); ok {
+		subject = t.Name
+	} else if m.onTicket {
+		subject = "tickets"
+	} else if v, ok := m.currentVolume(); ok {
 		subject = v.Name
 	} else if t, ok := m.currentTrace(); ok {
 		subject = traceTest(t)

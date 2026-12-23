@@ -30,8 +30,9 @@ func newUpCommand() *cobra.Command {
 		Short: "Pick services and start them with their dependencies",
 		Long: "Starts the chosen repos and services plus everything they depend on.\n\n" +
 			"With no arguments inside a repo's folder (such as repos/api or\n" +
-			"dockerfiles/api), starts that repo. Elsewhere with no arguments, shows a\n" +
-			"menu of the repos and services in compose.yml.\n" +
+			"dockerfiles/api), starts that repo. Elsewhere with no arguments, starts\n" +
+			"what the active ticket runs (see `neptuno ticket`), or without one shows\n" +
+			"a menu of the repos and services in compose.yml.\n" +
 			"--without leaves out dependencies you don't need now, such as a backend\n" +
 			"that runs elsewhere, and whatever only they need; --no-deps leaves out all\n" +
 			"of them. To leave them out whenever a repo uses some env, list what it\n" +
@@ -118,8 +119,8 @@ func stillNeeded(p *project.Project, selected, without []string) ([]string, erro
 }
 
 // chooseServices picks what `up` starts: the named services, everything
-// with --all but the ones left out, the repo whose folder the user is in, or
-// else the menu.
+// with --all but the ones left out, the repo whose folder the user is in, what
+// the active ticket runs, or else the menu.
 func chooseServices(cmd *cobra.Command, o *orchestrate.Orchestrator, args []string, all bool, without []string, noDeps bool) ([]string, error) {
 	p := o.Project
 	repos, services := p.Selectable()
@@ -131,6 +132,12 @@ func chooseServices(cmd *cobra.Command, o *orchestrate.Orchestrator, args []stri
 	}
 	if name := serviceFromFolder(cmd, p); name != "" {
 		return []string{name}, nil
+	}
+	if t, err := o.ActiveTicket(); err != nil {
+		return nil, err
+	} else if t != nil && len(t.Runs()) > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Using ticket %s: %s (pass names or --all to choose others)\n", t.Name, strings.Join(t.Runs(), ", "))
+		return t.Runs(), nil
 	}
 	switch {
 	case len(repos)+len(services) == 0:
@@ -214,9 +221,12 @@ func loadOrchestrator(cmd *cobra.Command) (*orchestrate.Orchestrator, error) {
 	}, nil
 }
 
+// resetDBWait is how long `neptuno restart --reset-db` waits for the app.
+const resetDBWait = 5 * time.Minute
+
 func newRestartCommand() *cobra.Command {
 	var wait time.Duration
-	var noWait bool
+	var noWait, resetDB bool
 	cmd := &cobra.Command{
 		Use:   "restart [repo[:process]]",
 		Short: "Restart a repo's processes, or one of them, and wait for the app",
@@ -230,7 +240,10 @@ func newRestartCommand() *cobra.Command {
 			"or no answer counts as not up yet. --wait sets how long it waits, and\n" +
 			"--no-wait returns at once.\n\n" +
 			"A repo whose window was closed starts again, and an overmind an older\n" +
-			"neptuno left running for it is stopped first.",
+			"neptuno left running for it is stopped first.\n\n" +
+			"--reset-db restarts the repo's container too, with NEPTUNO_RESET_DB=1,\n" +
+			"so its entrypoint.sh drops the database, migrates and seeds it. It also\n" +
+			"starts a repo that isn't running.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o, err := loadOrchestrator(cmd)
@@ -247,10 +260,21 @@ func newRestartCommand() *cobra.Command {
 			if noWait {
 				wait = 0
 			}
+			if resetDB {
+				if process != "" {
+					return errors.New("--reset-db restarts the whole repo; leave out the process")
+				}
+				// The container runs its setup again before the app boots.
+				if !noWait && !cmd.Flags().Changed("wait") {
+					wait = resetDBWait
+				}
+				return o.RestartWithFreshDB(repo, orchestrate.RestartOptions{Wait: wait})
+			}
 			return o.Restart(repo, process, orchestrate.RestartOptions{Wait: wait})
 		},
 	}
 	cmd.Flags().DurationVar(&wait, "wait", orchestrate.DefaultRestartWait, "how long to wait for the app to answer")
+	cmd.Flags().BoolVar(&resetDB, "reset-db", false, "drop, migrate and seed the repo's database; its data is lost")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "return once the processes are started again, without waiting")
 	return cmd
 }

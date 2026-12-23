@@ -13,6 +13,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/project"
 	"github.com/robertoplancarte/neptuno/internal/proxy"
 	"github.com/robertoplancarte/neptuno/internal/state"
+	"github.com/robertoplancarte/neptuno/internal/ticket"
 )
 
 // DashboardWindow is the first window of the project's tmux session, which
@@ -343,7 +344,7 @@ func (o *Orchestrator) EnvVars(repo string) ([]env.Var, error) {
 	if err != nil {
 		return nil, err
 	}
-	return env.Resolver{Dir: p.Path("environments")}.Resolve(repo, st.EnvFor(repo, p.Config.DefaultEnv), nil)
+	return ticket.Resolver(p, st).Resolve(repo, st.EnvFor(repo, p.Config.DefaultEnv), nil)
 }
 
 // Logs returns the last lines a service's container printed, only those

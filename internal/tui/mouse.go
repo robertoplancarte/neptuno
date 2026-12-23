@@ -21,7 +21,7 @@ type mouseMap struct {
 	// leftW and rightW are the panels' widths, and bodyH their height.
 	leftW, rightW, bodyH int
 	// boxes are the left boxes' heights, top to bottom: the Project box,
-	// then one per section.
+	// the Tickets box if it shows, then one per section.
 	boxes []int
 	// shown are the rows each section's lines show, by section, in order.
 	shown map[int]*[]int
@@ -70,7 +70,7 @@ func (m *dashboard) tabHits(title string, leftW int) []tabHit {
 
 // claudeShown says the right panel shows the Claude tab.
 func (m *dashboard) claudeShown() bool {
-	return m.onProject && m.tab == tabClaude && m.form == nil && m.menu == nil
+	return m.onProject && m.tab == tabClaude && m.form == nil && m.ticketForm == nil && m.menu == nil
 }
 
 // mouse handles a click, a drag or the wheel.
@@ -85,8 +85,8 @@ func (m *dashboard) mouse(msg tea.MouseMsg) tea.Cmd {
 	if inRightBody && m.claudeShown() {
 		return m.claudeMouse(msg, msg.X-h.leftW-1, msg.Y-1)
 	}
-	overlay := m.form != nil || m.envs != nil || m.menu != nil || (m.search != nil && m.search.typing)
-	cursor, tab, onAdd, onProject := m.cursor, m.tab, m.onAddRepo, m.onProject
+	overlay := m.form != nil || m.envs != nil || m.menu != nil || m.ticketForm != nil || m.ask != nil || (m.search != nil && m.search.typing)
+	before := m.place()
 	switch {
 	case tea.MouseEvent(msg).IsWheel():
 		up := msg.Button == tea.MouseButtonWheelUp
@@ -111,7 +111,7 @@ func (m *dashboard) mouse(msg tea.MouseMsg) tea.Cmd {
 		}
 		m.message = ""
 		_, cmd := m.dispatch(key)
-		return m.moved(cursor, tab, onAdd, onProject, cmd)
+		return m.moved(before, cmd)
 	case msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft:
 		return nil
 	}
@@ -130,7 +130,7 @@ func (m *dashboard) mouse(msg tea.MouseMsg) tea.Cmd {
 				if t.tab == tabClaude && m.claudeTab != nil && !m.claudeTab.exited() {
 					m.claudeFocus = true
 				}
-				return m.moved(cursor, tab, onAdd, onProject, nil)
+				return m.moved(before, nil)
 			}
 		}
 		return nil
@@ -140,7 +140,7 @@ func (m *dashboard) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	m.message, m.confirm = "", ""
 	m.actionsFocus, m.historyOpen = false, nil
-	return m.moved(cursor, tab, onAdd, onProject, nil)
+	return m.moved(before, nil)
 }
 
 // clickList moves the cursor to what is at line y of the left panel: the
@@ -158,6 +158,16 @@ func (m *dashboard) clickList(y int) bool {
 			return true
 		}
 		s := i - 1
+		if m.showTickets() {
+			s--
+			if i == 1 {
+				if p, line := m.hits.shown[sectionTickets], y-top-1; p != nil && line >= 0 && line < len(*p) {
+					m.ticketCursor = (*p)[line]
+				}
+				m.selectTickets()
+				return true
+			}
+		}
 		var shown []int
 		if p := m.hits.shown[s]; p != nil {
 			shown = *p
@@ -165,12 +175,12 @@ func (m *dashboard) clickList(y int) bool {
 		line := y - top - 1
 		switch {
 		case line >= 0 && line < len(shown):
-			m.onProject, m.onAddRepo, m.cursor = false, false, shown[line]
+			m.onTicket, m.onProject, m.onAddRepo, m.cursor = false, false, false, shown[line]
 		case s == sectionRepos && !m.hasRepos():
 			// The empty Repos list's one line adds a repo.
-			m.onProject, m.onAddRepo = false, true
+			m.onTicket, m.onProject, m.onAddRepo = false, false, true
 		case len(shown) > 0:
-			m.onProject, m.onAddRepo, m.cursor = false, false, shown[0]
+			m.onTicket, m.onProject, m.onAddRepo, m.cursor = false, false, false, shown[0]
 			if i, seen := m.lastIn[s]; seen && i < m.total() && m.section(i) == s {
 				m.cursor = i
 			}

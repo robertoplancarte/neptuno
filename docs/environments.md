@@ -4,7 +4,8 @@
 
 Each repo's env is merged from `environments/` in this order, later wins:
 `_shared/base.env`, `_shared/<config>.env`, `<repo>/base.env`,
-`<repo>/<config>.env`, `_shared/*.local.env`, `<repo>/*.local.env`, then
+`<repo>/<config>.env`, `_shared/*.local.env`, `<repo>/*.local.env`, the active
+[ticket](tickets.md)'s `<repo>.env`, then
 `neptuno up --set KEY=value`.
 
 `*.local.env` files are personal and git-ignored. They come after every

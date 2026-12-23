@@ -245,7 +245,7 @@ func (m *dashboard) addDone(a *action) bool {
 func (m *dashboard) focusRow() {
 	for i, r := range m.rows {
 		if r.Name == m.focus && m.focus != "" {
-			m.cursor, m.focus = i, ""
+			m.cursor, m.focus, m.onTicket = i, "", false
 			return
 		}
 	}

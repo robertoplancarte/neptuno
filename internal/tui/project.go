@@ -17,19 +17,31 @@ const sectionProject = -2
 // to the services it acts on.
 const projectAction = "project:"
 
-// offList says the cursor rests on a box with no rows: the Project box or
+// offList says the cursor is on none of the lists' rows: on the Project or
+// Tickets box or
 // the empty Repos list.
-func (m *dashboard) offList() bool { return m.onProject || m.onAddRepo }
+func (m *dashboard) offList() bool { return m.onProject || m.onAddRepo || m.onTicket }
 
 // selectProject moves the cursor to the Project box.
 func (m *dashboard) selectProject() {
-	m.onProject, m.onAddRepo = true, false
+	m.onProject, m.onAddRepo, m.onTicket = true, false, false
 }
 
-// leaveProject moves the cursor from the Project box down to the Repos list,
-// or its add-a-repo line when it has none.
+// leaveProject moves the cursor from the Project box down to the tickets, or
+// the Repos list.
 func (m *dashboard) leaveProject() {
-	m.onProject = false
+	if m.showTickets() {
+		m.selectTickets()
+		m.ticketCursor = 0
+		return
+	}
+	m.toRepos()
+}
+
+// toRepos moves the cursor to the Repos list, or its add-a-repo line when it
+// has none.
+func (m *dashboard) toRepos() {
+	m.onProject, m.onTicket = false, false
 	if !m.hasRepos() {
 		m.onAddRepo = true
 		return

@@ -108,6 +108,7 @@ brew install go tmux
 | `neptuno rebuild <repo>` | rebuild the image after a Dockerfile change |
 | `neptuno exec <repo> -- <command>` | run a command in the repo's container |
 | `neptuno env use <repo>=staging` | switch a repo's environment |
+| `neptuno ticket use <ticket>` | switch every repo of a ticket to its branch |
 | `neptuno status` | print the state of every repo and service |
 | `neptuno down` | stop everything |
 
@@ -124,6 +125,8 @@ brew install go tmux
 - **[Dashboard](docs/dashboard.md)**: panels, keys, volumes.
 - **[Environments and secrets](docs/environments.md)**: how env files merge,
   switching between them, sharing which secrets a repo needs.
+- **[Tickets](docs/tickets.md)**: work on a change that spans repos, with a
+  branch, env values and a fresh database in each.
 - **[Browser testing](docs/testing.md)**: Playwright system tests, tests
   across repos, traces and recordings.
 - **[Claude Code](docs/claude-code.md)**: `neptuno exec`, a subagent per repo,

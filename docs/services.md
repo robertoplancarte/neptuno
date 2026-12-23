@@ -23,6 +23,9 @@ them again. Run with no arguments inside a repo's folder under `environments/`,
 that repo. You need Docker or Podman (see [Podman](#podman)) and tmux 3.2 or
 newer installed.
 
+While a [ticket](tickets.md#what-a-ticket-runs) is active, `neptuno up` with no
+names starts what the ticket runs instead of showing the menu.
+
 ### Leaving out dependencies
 
 To save memory, start a repo without some of what it depends on, such as a
@@ -239,7 +242,8 @@ data between starts. To start from a fresh one every time, put
 `NEPTUNO_RESET_DB=1` in a git-ignored `environments/<repo>/*.local.env` (for
 example `environments/shop/me.local.env`), and every container start drops the
 database, migrates and seeds it. For a one-off reset, run
-`neptuno up shop --set NEPTUNO_RESET_DB=1`. When `neptuno add` generates a
+`neptuno restart shop --reset-db`. [Tickets](tickets.md#databases) reset it when
+you switch between them. When `neptuno add` generates a
 new app over a database an earlier app of the same name left, the first start
 renames its old development and test databases (named in `config/database.yml`)
 to `<database>_old_<time>` instead of failing on tables that already exist.

@@ -18,6 +18,7 @@ import (
 	"github.com/robertoplancarte/neptuno/internal/procfile"
 	"github.com/robertoplancarte/neptuno/internal/proxy"
 	"github.com/robertoplancarte/neptuno/internal/stacks"
+	"github.com/robertoplancarte/neptuno/internal/ticket"
 )
 
 // DashboardOptions configures the dashboard.
@@ -51,6 +52,16 @@ type DashboardOptions struct {
 	Volumes func() ([]orchestrate.Volume, error)
 	// InspectVolume looks inside a volume, for its panel.
 	InspectVolume func(orchestrate.Volume) (orchestrate.VolumeDetail, error)
+	// Tickets lists the project's tickets, for the Tickets list, and
+	// TicketRepos looks at the repos of one, for its panel. PlanTicket says
+	// what switching to one would do, or leaving the active one for "". They
+	// run off the UI goroutine. Without Tickets there is no such list.
+	Tickets     func() ([]orchestrate.TicketInfo, error)
+	TicketRepos func(ticket.Ticket) []orchestrate.TicketRepo
+	PlanTicket  func(name string) (orchestrate.TicketPlan, error)
+	// PlanTicketPRs says which pull requests a ticket would open. It asks
+	// GitHub, off the UI goroutine.
+	PlanTicketPRs func(name string) (orchestrate.TicketPRPlan, error)
 	// Copy puts text on the clipboard. Nil uses tmux's buffer inside tmux,
 	// else pbcopy, wl-copy or xclip, else an OSC 52 escape.
 	Copy func(text string) error
@@ -178,6 +189,18 @@ type dashboard struct {
 	// onProject says the cursor is on the Project box, whose keys act on
 	// the whole project.
 	onProject bool
+	// tickets are the project's tickets once loaded, and ticketCursor the
+	// one the cursor is on while onTicket is set. focusTicket is one just
+	// saved, which the cursor moves to once it is listed.
+	tickets      []orchestrate.TicketInfo
+	ticketsErr   error
+	onTicket     bool
+	ticketCursor int
+	focusTicket  string
+	// ticketForm is the open ticket form, and ask the open question before
+	// a switch, or nil.
+	ticketForm *ticketForm
+	ask        *ticketAsk
 	// spinning is true while a spinner tick is on its way, which keeps the
 	// busy rows' spinners turning between refreshes.
 	spinning bool
@@ -297,7 +320,7 @@ func (m *dashboard) refresh() tea.Cmd {
 	}
 	m.loading = true
 	status := m.opts.Status
-	cmds := []tea.Cmd{func() tea.Msg { return statusMsg(status()) }, m.loadVolumes(), m.loadTraces()}
+	cmds := []tea.Cmd{func() tea.Msg { return statusMsg(status()) }, m.loadVolumes(), m.loadTraces(), m.loadTickets()}
 	if summary := m.opts.MCP; summary != nil {
 		cmds = append(cmds, func() tea.Msg { return mcpMsg(summary()) })
 	}
@@ -348,7 +371,7 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// add one; the list stops being a stop once it has repos.
 		if m.hasRepos() {
 			m.onAddRepo = false
-		} else if first && !m.onProject {
+		} else if first && !m.onProject && !m.onTicket {
 			m.onAddRepo = true
 		}
 		if m.focus != "" {
@@ -396,6 +419,15 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.fetchPanel()
 		}
 		return m, nil
+	case ticketsMsg:
+		before := m.place()
+		m.setTickets(msg)
+		return m, m.moved(before, nil)
+	case ticketPlanMsg:
+		if m.ask == msg.ask && m.ask != nil {
+			m.ask.loading, m.ask.plan, m.ask.prs, m.ask.err = false, msg.plan, msg.prs, msg.err
+		}
+		return m, nil
 	case tracesMsg:
 		m.setTraces(msg)
 		return m, nil
@@ -425,23 +457,38 @@ func (m *dashboard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.claudeKeyMsg(msg)
 		}
 		m.claudeFocus = false
-		cursor, tab, onAdd, onProject := m.cursor, m.tab, m.onAddRepo, m.onProject
+		before := m.place()
 		var model tea.Model = m
 		var cmd tea.Cmd
 		if m.form != nil {
 			m.message = ""
 			cmd = m.formKey(msg)
+		} else if m.ticketForm != nil {
+			m.message = ""
+			cmd = m.ticketFormKey(msg)
 		} else {
 			model, cmd = m.key(msg.String())
 		}
-		return model, m.moved(cursor, tab, onAdd, onProject, cmd)
+		return model, m.moved(before, cmd)
 	}
 	return m, nil
 }
 
+// place is where the cursor and the right panel's tab are.
+type place struct {
+	cursor, tab                int
+	onAdd, onProject, onTicket bool
+	ticket                     string
+}
+
+func (m *dashboard) place() place {
+	t, _ := m.currentTicket()
+	return place{m.cursor, m.tab, m.onAddRepo, m.onProject, m.onTicket, t.Name}
+}
+
 // moved tidies up after a key or click that may have moved the cursor or
-// the tab from cursor, tab, onAdd and onProject, and loads the new panel.
-func (m *dashboard) moved(cursor, tab int, onAdd, onProject bool, cmd tea.Cmd) tea.Cmd {
+// the tab from before, and loads the new panel.
+func (m *dashboard) moved(before place, cmd tea.Cmd) tea.Cmd {
 	// A search belongs to its list: moving to another one drops it.
 	if m.search != nil && !m.search.typing && m.search.section != m.searchSection() {
 		m.search = nil
@@ -450,7 +497,7 @@ func (m *dashboard) moved(cursor, tab int, onAdd, onProject bool, cmd tea.Cmd) t
 	if m.tab == tabClaude && !m.onProject {
 		m.tab = tabInfo
 	}
-	if m.cursor != cursor || m.tab != tab || m.onAddRepo != onAdd || m.onProject != onProject {
+	if m.place() != before {
 		m.scroll = 0
 		if m.cursor < m.total() && !m.offList() {
 			m.lastIn[m.section(m.cursor)] = m.cursor
@@ -500,6 +547,9 @@ func (m *dashboard) key(key string) (tea.Model, tea.Cmd) {
 	if m.menu != nil {
 		return m, m.menuKey(key)
 	}
+	if m.ask != nil {
+		return m, m.askKey(key)
+	}
 	if m.historyOpen != nil {
 		return m, m.historyKeyPress(key)
 	}
@@ -532,6 +582,11 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.onProject {
 		if cmd, handled := m.projectKey(key); handled {
+			return m, cmd
+		}
+	}
+	if m.onTicket {
+		if cmd, handled := m.ticketKey(key); handled {
 			return m, cmd
 		}
 	}
@@ -603,15 +658,15 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		switch {
 		case m.onProject:
 		case m.onAddRepo:
-			m.selectProject()
+			m.aboveRepos()
 		case m.cursor > 0:
 			m.cursor--
 		case !m.hasRepos():
 			// Above the first service is the empty Repos list.
 			m.onAddRepo = true
 		default:
-			// Above the first repo is the Project box.
-			m.selectProject()
+			// Above the first repo are the tickets, or the Project box.
+			m.aboveRepos()
 		}
 	case "down", "j":
 		switch {
@@ -641,6 +696,10 @@ func (m *dashboard) dispatch(key string) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case "n":
 		m.openAddForm()
+	case "t":
+		if m.opts.Tickets != nil {
+			m.openTicketForm(nil)
+		}
 	case "u":
 		if names := m.targets(); len(names) > 0 {
 			m.selected = map[string]bool{}
@@ -814,8 +873,16 @@ func (m *dashboard) compactView() string {
 	}
 	if m.form != nil {
 		b.WriteString("\n" + m.formView() + "\n")
+	} else if m.ticketForm != nil {
+		b.WriteString("\n" + m.ticketFormView(0) + "\n")
+	} else if m.ask != nil {
+		b.WriteString("\n" + m.askView(max(40, m.width)) + "\n")
 	} else if m.envs != nil {
 		b.WriteString("\n" + m.envView())
+	} else if t, ok := m.currentTicket(); ok {
+		b.WriteString("\n" + m.ticketPanel(t, max(40, m.width)) + "\n")
+	} else if m.onTicket {
+		b.WriteString("\n" + newTicketHelp + "\n")
 	} else if v, ok := m.currentVolume(); ok {
 		b.WriteString("\n" + m.volumePanel(v, max(40, m.width)) + "\n")
 	} else if m.historyOpen != nil {
@@ -858,6 +925,12 @@ func (m *dashboard) compactView() string {
 	}
 	if _, ok := m.currentTraceItem(); ok && strings.HasPrefix(m.confirm, "delete:") {
 		help = "y delete · any other key cancels"
+	}
+	if m.onTicket {
+		help = "↑↓ move · ←→ list · enter switch · u up · s stop · e edit · p pull requests · d close · t new ticket · q quit"
+	}
+	if m.ticketForm != nil {
+		help = "↑↓ field · space change · enter next / save · esc cancel"
 	}
 	if m.searchActive() {
 		help = "n next match · N previous match · esc end search · " + help
@@ -972,6 +1045,9 @@ func (m *dashboard) table() string {
 func (m *dashboard) jumpSection(dir int) {
 	// The Project box comes before the lists.
 	order := []int{sectionProject}
+	if m.showTickets() {
+		order = append(order, sectionTickets)
+	}
 	for s := range m.sections() {
 		order = append(order, s)
 	}
@@ -983,7 +1059,11 @@ func (m *dashboard) jumpSection(dir int) {
 			m.selectProject()
 			return
 		}
-		m.onProject = false
+		if s == sectionTickets {
+			m.selectTickets()
+			return
+		}
+		m.onProject, m.onTicket = false, false
 		if s == sectionRepos && !m.hasRepos() {
 			// The empty Repos list is a stop, to add a repo from.
 			m.onAddRepo = true

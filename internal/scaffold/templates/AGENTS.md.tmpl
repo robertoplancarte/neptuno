@@ -45,6 +45,12 @@ this folder. `neptuno compose` runs whichever compose this machine has.
   arguments it stops the whole project.
 - `neptuno restart <repo>` restarts a repo's processes, and
   `neptuno restart <repo>:<process>` one of them.
+- `neptuno ticket list` shows the developer's tickets: a branch of the same
+  name in several repos, with env values in `tickets/<ticket>/<repo>.env` that
+  beat `environments/`. `*` marks the active one. `neptuno ticket use` and
+  `close`, and `neptuno restart <repo> --reset-db`, wipe databases, and
+  `neptuno ticket pr` pushes and opens pull requests: run them only when
+  asked to.
 - `neptuno compose logs --tail 100 <repo>` shows a container's output,
   including its `entrypoint.sh` setup.
 - After changing a Dockerfile, run `neptuno compose build <repo>` and then
